@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import pkg from '../package.json' with { type: 'json' };
 import * as tools from './tools';
@@ -62,6 +62,28 @@ const run =
     }
   };
 
+// Every tool sets all four annotation hints: a client assumes the cautious value for a missing one
+// (destructive, open-world) and then asks the user to confirm calls that are harmless. Nothing here
+// reaches beyond the files under the server root, so no tool is open-world.
+const READ_ONLY: ToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
+/**
+ * Hints for a tool that writes a diagram file. `destructive`: it can replace or drop something
+ * already in the file (text, nodes, edges or stored positions) instead of only adding to it.
+ * `idempotent`: repeating the call with the same arguments changes nothing further.
+ */
+const writes = (a: { destructive: boolean; idempotent: boolean }): ToolAnnotations => ({
+  readOnlyHint: false,
+  destructiveHint: a.destructive,
+  idempotentHint: a.idempotent,
+  openWorldHint: false,
+});
+
 // The format text lives in the server instructions and describe_format rather than in every tool
 // description: very long descriptions stop some MCP clients from listing the tools at all.
 const server = new McpServer({ name: 'opsdraw', version: pkg.version }, { instructions: FORMAT });
@@ -73,7 +95,7 @@ server.registerTool(
     description:
       'Explain the opsdraw diagram file format (Mermaid architecture-beta plus %% @pos layout lines). Call this before writing diagram text by hand.',
     inputSchema: {},
-    annotations: { readOnlyHint: true },
+    annotations: READ_ONLY,
   },
   async () => ({ content: [{ type: 'text', text: FORMAT }] }),
 );
@@ -88,6 +110,8 @@ server.registerTool(
       title: z.string().optional().describe('Diagram title (written as YAML front matter)'),
       overwrite: z.boolean().optional().describe('Replace an existing file (default false)'),
     },
+    // Destructive with overwrite; a repeat either refuses or rewrites the same empty file.
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.createDiagram(ctx, a)),
 );
@@ -98,7 +122,7 @@ server.registerTool(
     title: 'Read diagram',
     description: `Read an architecture diagram. Returns the Mermaid text and a compact JSON summary of nodes (id, kind, label, icon, parent) and edges (from, to, sides, arrow, label), plus ids that have no canvas position. ${PATHS_NOTE}`,
     inputSchema: { path: pathArg },
-    annotations: { readOnlyHint: true },
+    annotations: READ_ONLY,
   },
   run((a) => tools.readDiagram(ctx, a)),
 );
@@ -114,6 +138,7 @@ server.registerTool(
       layout: layoutArg,
       direction: directionArg,
     },
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.writeDiagram(ctx, a)),
 );
@@ -136,6 +161,8 @@ server.registerTool(
     title: 'Add service',
     description: `Add a service (a box with an icon and label) to a diagram, optionally inside a group. Returns the new id. ${ICON_NOTE} ${LAYOUT_NOTE}`,
     inputSchema: nodeInputs,
+    // Destructive because the default layout=true re-lays out the diagram, replacing stored positions.
+    annotations: writes({ destructive: true, idempotent: false }),
   },
   run((a) => tools.addService(ctx, a)),
 );
@@ -146,6 +173,8 @@ server.registerTool(
     title: 'Add group',
     description: `Add a group (a container such as a VPC, subnet, cluster or bounded context), optionally nested in another group. Returns the new id. ${ICON_NOTE} ${LAYOUT_NOTE}`,
     inputSchema: nodeInputs,
+    // Destructive because the default layout=true re-lays out the diagram, replacing stored positions.
+    annotations: writes({ destructive: true, idempotent: false }),
   },
   run((a) => tools.addGroup(ctx, a)),
 );
@@ -161,6 +190,8 @@ server.registerTool(
       parent: z.string().optional().describe('Id of the group to place it in'),
       layout: layoutArg,
     },
+    // Destructive because the default layout=true re-lays out the diagram, replacing stored positions.
+    annotations: writes({ destructive: true, idempotent: false }),
   },
   run((a) => tools.addJunction(ctx, a)),
 );
@@ -185,6 +216,8 @@ server.registerTool(
       fromGroup: z.boolean().optional().describe("Attach to the source's group boundary"),
       toGroup: z.boolean().optional().describe("Attach to the target's group boundary"),
     },
+    // Only appends an edge; a repeat appends a duplicate.
+    annotations: writes({ destructive: false, idempotent: false }),
   },
   run((a) => tools.connect(ctx, a)),
 );
@@ -195,6 +228,7 @@ server.registerTool(
     title: 'Disconnect nodes',
     description: 'Remove every edge between two nodes (in either direction).',
     inputSchema: { path: pathArg, from: idArg, to: idArg },
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.disconnect(ctx, a)),
 );
@@ -213,6 +247,7 @@ server.registerTool(
       newId: z.string().optional().describe('Rename the node'),
       layout: layoutArg,
     },
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.updateNode(ctx, a)),
 );
@@ -223,7 +258,7 @@ server.registerTool(
     title: 'Remove node',
     description: 'Remove a node and its edges. Removing a group also removes everything inside it.',
     inputSchema: { path: pathArg, id: idArg },
-    annotations: { destructiveHint: true },
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.removeNode(ctx, a)),
 );
@@ -235,6 +270,7 @@ server.registerTool(
     description:
       'Re-lay out the whole diagram with ELK (layered, groups nested) and re-pick edge sides from the result. Replaces all stored positions.',
     inputSchema: { path: pathArg, direction: directionArg },
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.autoLayoutFile(ctx, a)),
 );
@@ -256,6 +292,8 @@ server.registerTool(
         .optional()
         .describe('Replace instead of merging into an existing output (default false)'),
     },
+    // Merging drops nodes that left the source; re-importing an unchanged source is a no-op.
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.importTerraform(ctx, a)),
 );
@@ -280,6 +318,8 @@ server.registerTool(
         .optional()
         .describe('Replace instead of merging into an existing output (default false)'),
     },
+    // Merging drops nodes that left the source; re-importing an unchanged source is a no-op.
+    annotations: writes({ destructive: true, idempotent: true }),
   },
   run((a) => tools.importIacFiles(ctx, a)),
 );
@@ -294,7 +334,7 @@ server.registerTool(
       query: z.string().optional().describe('Search words, e.g. "message queue"'),
       limit: z.number().int().min(1).max(500).optional().describe('Max results (default 30)'),
     },
-    annotations: { readOnlyHint: true },
+    annotations: READ_ONLY,
   },
   run((a) => tools.listIcons(a)),
 );
@@ -308,7 +348,7 @@ server.registerTool(
       path: z.string().optional().describe('Diagram file to check'),
       mermaid: z.string().optional().describe('Mermaid text to check'),
     },
-    annotations: { readOnlyHint: true },
+    annotations: READ_ONLY,
   },
   run((a) => tools.validate(ctx, a)),
 );

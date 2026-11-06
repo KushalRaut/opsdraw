@@ -234,6 +234,23 @@ describe('editing', () => {
     const read = await tools.readDiagram(ctx, { path: 'd.mmd' });
     expect(read.summary.unpositioned).toEqual([]);
   });
+
+  // Backs the idempotentHint on auto_layout and write_diagram.
+  it('auto_layout and write_diagram are stable when repeated', async () => {
+    await tools.addGroup(ctx, { path: 'd.mmd', id: 'g', label: 'G', layout: false });
+    await tools.addService(ctx, { path: 'd.mmd', id: 'a', label: 'A', parent: 'g', layout: false });
+    await tools.addService(ctx, { path: 'd.mmd', id: 'b', label: 'B', layout: false });
+    await tools.connect(ctx, { path: 'd.mmd', from: 'a', to: 'b' });
+    const first = await tools.autoLayoutFile(ctx, { path: 'd.mmd' });
+    const second = await tools.autoLayoutFile(ctx, { path: 'd.mmd' });
+    expect(second.mermaid).toBe(first.mermaid);
+
+    const source =
+      'architecture-beta\n  service x(server)[X]\n  service y(database)[Y]\n  x:R --> L:y\n';
+    const w1 = await tools.writeDiagram(ctx, { path: 'w.mmd', mermaid: source });
+    const w2 = await tools.writeDiagram(ctx, { path: 'w.mmd', mermaid: source });
+    expect(w2.mermaid).toBe(w1.mermaid);
+  });
 });
 
 describe('write_diagram / validate', () => {

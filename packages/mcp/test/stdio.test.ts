@@ -85,6 +85,30 @@ describe('opsdraw MCP server over stdio', () => {
     }
   });
 
+  it('sets all four annotation hints on every tool', async () => {
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(16);
+    const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
+    for (const [name, a] of Object.entries(hints)) {
+      for (const hint of [
+        'readOnlyHint',
+        'destructiveHint',
+        'idempotentHint',
+        'openWorldHint',
+      ] as const) {
+        expect(typeof a?.[hint], `${name}.${hint}`).toBe('boolean');
+      }
+      expect(a?.openWorldHint, name).toBe(false);
+    }
+    const readOnly = Object.keys(hints).filter((n) => hints[n]?.readOnlyHint);
+    expect(readOnly.sort()).toEqual(['describe_format', 'list_icons', 'read_diagram', 'validate']);
+    // The only writer that never replaces or drops anything already in the file.
+    const additive = Object.keys(hints).filter(
+      (n) => !hints[n]?.readOnlyHint && !hints[n]?.destructiveHint,
+    );
+    expect(additive).toEqual(['connect']);
+  });
+
   it('builds a diagram end to end', async () => {
     await callOk('create_diagram', { path: 'arch/system.mmd', title: 'System' });
     const vpc = await callOk<{ id: string }>('add_group', {
