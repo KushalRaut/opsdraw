@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { PALETTE_NAMES } from '@opsdraw/core';
 import pkg from '../package.json' with { type: 'json' };
 import * as tools from './tools';
 
@@ -42,6 +43,7 @@ const directionArg = z
   .optional()
   .describe('Layout direction (default RIGHT)');
 const sideArg = z.enum(['T', 'B', 'L', 'R']).optional();
+const colorArg = z.string().nullable().optional();
 
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
@@ -120,7 +122,7 @@ server.registerTool(
   'read_diagram',
   {
     title: 'Read diagram',
-    description: `Read an architecture diagram. Returns the Mermaid text and a compact JSON summary of nodes (id, kind, label, icon, parent) and edges (from, to, sides, arrow, label), plus ids that have no canvas position. ${PATHS_NOTE}`,
+    description: `Read an architecture diagram. Returns the Mermaid text and a compact JSON summary of nodes (id, kind, label, icon, parent, and style with fill/stroke/color for nodes that have colors) and edges (from, to, sides, arrow, label), plus ids that have no canvas position. ${PATHS_NOTE}`,
     inputSchema: { path: pathArg },
     annotations: READ_ONLY,
   },
@@ -237,7 +239,7 @@ server.registerTool(
   'update_node',
   {
     title: 'Update node',
-    description: `Change a node's label, icon, parent group or id. Renaming (newId) updates every edge and child reference. parent: null moves it to the top level; moving a node drops its position, and with layout=true (default) the diagram is re-laid out. icon: null removes the icon. ${ICON_NOTE}`,
+    description: `Change a node's label, icon, parent group, colors or id. Renaming (newId) updates every edge and child reference. parent: null moves it to the top level; moving a node drops its position, and with layout=true (default) the diagram is re-laid out. icon: null removes the icon. style sets colors (stored as a %% @style line) on a service or group, not a junction: fill (background), stroke (border) and color (label text), each a #rgb/#rrggbb hex or a palette name (${PALETTE_NAMES.join(', ')}); palette names follow the light/dark theme. Keys you omit are kept, null clears one key, and style: null removes all colors. The app's swatches set fill and stroke to the same palette name. ${ICON_NOTE}`,
     inputSchema: {
       path: pathArg,
       id: idArg,
@@ -245,6 +247,15 @@ server.registerTool(
       icon: z.string().nullable().optional(),
       parent: z.string().nullable().optional().describe('New group id, or null to un-nest'),
       newId: z.string().optional().describe('Rename the node'),
+      style: z
+        .object({
+          fill: colorArg.describe('Background color, or null to clear it'),
+          stroke: colorArg.describe('Border color, or null to clear it'),
+          color: colorArg.describe('Label text color, or null to clear it'),
+        })
+        .nullable()
+        .optional()
+        .describe('Colors to set (omitted keys are kept); null removes every color'),
       layout: layoutArg,
     },
     annotations: writes({ destructive: true, idempotent: true }),
@@ -302,7 +313,7 @@ server.registerTool(
   'import_iac',
   {
     title: 'Import infrastructure as code',
-    description: `Build a diagram from infrastructure code, detecting each file's format: Terraform (.tf; clouds and virtualization providers such as Proxmox, vSphere, OpenStack, libvirt; hosts, clusters and networks become nested groups), CloudFormation, Kubernetes manifests (incl. OpenShift, KubeVirt, Gateway API, Helm/Flux/Argo apps; render charts to a file first), cluster configs (k0sctl, Talos, k3s/RKE2), Docker Compose, Ansible inventories (incl. extension-less hosts files) and Nomad jobs. Reads a file or directory; unrecognized files are reported as skipped; mixed formats get id prefixes. ${MERGE_NOTE} ${PATHS_NOTE}`,
+    description: `Build a diagram from infrastructure code, detecting each file's format: Terraform (.tf; clouds and virtualization providers such as Proxmox, vSphere, OpenStack, libvirt; hosts, clusters and networks become nested groups), Terraform plan or state JSON (the output of "terraform show -json" saved to a .json file, and .tfstate files; real attribute values make the references exact), CloudFormation, Kubernetes manifests (incl. OpenShift, KubeVirt, Gateway API, Helm/Flux/Argo apps; render charts to a file first), cluster configs (k0sctl, Talos, k3s/RKE2), Docker Compose, Ansible inventories (incl. extension-less hosts files) and Nomad jobs. Reads a file or directory; unrecognized files are reported as skipped; mixed formats get id prefixes. ${MERGE_NOTE} ${PATHS_NOTE}`,
     inputSchema: {
       source: z.string().describe('A file or a directory of infrastructure code'),
       output: z.string().describe('Diagram file to write (.mmd or .mermaid)'),
@@ -343,7 +354,7 @@ server.registerTool(
   'validate',
   {
     title: 'Validate',
-    description: `Check Mermaid text, or a diagram file, without changing anything. Pass exactly one of path or mermaid. Returns the detected kind (architecture or flowchart), parse errors with line numbers, and lint issues ({severity, code, message, nodeId?, line?}): edges sharing a node side (port-conflict), unknown icons with suggestions, icons GitHub can't draw, empty groups, unconnected services. The file format is described in write_diagram.`,
+    description: `Check Mermaid text, or a diagram file, without changing anything. Pass exactly one of path or mermaid. Returns the detected kind (architecture or flowchart), parse errors with line numbers, and lint issues ({severity, code, message, nodeId?, line?}): edges sharing a node side (port-conflict), unknown icons with suggestions, icons GitHub can't draw, empty groups, unconnected services. File format: call describe_format.`,
     inputSchema: {
       path: z.string().optional().describe('Diagram file to check'),
       mermaid: z.string().optional().describe('Mermaid text to check'),

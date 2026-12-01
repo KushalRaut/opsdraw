@@ -23,6 +23,9 @@ import {
   removeNode as coreRemoveNode,
   renameNode,
   serializeArchitecture,
+  PALETTE_NAMES,
+  STYLE_KEYS,
+  sanitizeColor,
   sidesFor,
   suggestIcons,
 } from '@opsdraw/core';
@@ -32,6 +35,7 @@ import type {
   Diagram,
   LayoutDirection,
   NodeKind,
+  NodeStyle,
   ParseError,
   Side,
   IacKind,
@@ -197,7 +201,15 @@ async function maybeLayout(
 
 export interface DiagramSummary {
   title?: string;
-  nodes: { id: string; kind: NodeKind; label?: string; icon?: string; parent?: string }[];
+  nodes: {
+    id: string;
+    kind: NodeKind;
+    label?: string;
+    icon?: string;
+    parent?: string;
+    /** Colors from the node's `%% @style` line, only when it has one. */
+    style?: NodeStyle;
+  }[];
   edges: {
     from: string;
     to: string;
@@ -223,6 +235,7 @@ export function summarize(d: Diagram): DiagramSummary {
       if (n.label !== undefined) out.label = n.label;
       if (n.icon) out.icon = n.icon;
       if (n.parent) out.parent = n.parent;
+      if (n.style && Object.keys(n.style).length) out.style = { ...n.style };
       return out;
     }),
     edges: d.edges.map((e) => {
@@ -340,6 +353,51 @@ export function lint(diagram: Diagram, source?: string): LintIssue[] {
     iconCandidates: iconCandidates(),
     source,
   });
+}
+
+/**
+ * A `style` argument of update_node: each key is a color to set, `null` to clear that key; the
+ * whole argument may be `null` to remove every color.
+ */
+export type StylePatch = { [K in keyof NodeStyle]?: string | null } | null;
+
+/**
+ * Applies a style patch to a node's current colors. Values are validated with core's rules
+ * (`#rgb` / `#rrggbb` hex or a palette name); anything else is an error rather than being
+ * silently dropped, so the caller learns what is allowed. Returns undefined when nothing is left.
+ */
+export function applyStylePatch(
+  current: NodeStyle | undefined,
+  patch: StylePatch,
+): NodeStyle | undefined {
+  if (patch === null) return undefined;
+  if (typeof patch !== 'object') throw new ToolError('style must be an object or null');
+  const keys = Object.keys(patch).filter((k) => patch[k as keyof NodeStyle] !== undefined);
+  if (!keys.length) {
+    throw new ToolError(
+      `style: pass at least one of ${STYLE_KEYS.join(', ')} (or style: null to remove all colors)`,
+    );
+  }
+  const out: NodeStyle = { ...current };
+  for (const key of keys) {
+    if (!(STYLE_KEYS as readonly string[]).includes(key)) {
+      throw new ToolError(`Unknown style key "${key}": use ${STYLE_KEYS.join(', ')}`);
+    }
+    const k = key as keyof NodeStyle;
+    const raw = patch[k];
+    if (raw === null) {
+      delete out[k];
+      continue;
+    }
+    const v = sanitizeColor(raw);
+    if (!v) {
+      throw new ToolError(
+        `Invalid ${k} "${String(raw)}": use #rgb or #rrggbb hex, or a palette name (${PALETTE_NAMES.join(', ')})`,
+      );
+    }
+    out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function checkNewId(d: Diagram, id: string): void {
@@ -548,6 +606,7 @@ export async function updateNode(
     icon?: string | null;
     parent?: string | null;
     newId?: string;
+    style?: StylePatch;
     layout?: boolean;
   },
 ) {
@@ -565,6 +624,13 @@ export async function updateNode(
     if (node.kind === 'junction') throw new ToolError('Junctions have no icon');
     checkIcon(args.icon ?? undefined);
     changes.push('icon');
+  }
+  let style: NodeStyle | undefined;
+  if (args.style !== undefined) {
+    // The file format has no colors for junctions: the parser drops their @style lines.
+    if (node.kind === 'junction') throw new ToolError('Junctions cannot be styled');
+    style = applyStylePatch(node.style, args.style);
+    changes.push('style');
   }
   let moved = false;
   if (args.parent !== undefined && (args.parent ?? undefined) !== node.parent) {
@@ -592,6 +658,10 @@ export async function updateNode(
         if (args.parent) out.parent = args.parent;
         else delete out.parent;
       }
+      if (args.style !== undefined) {
+        if (style) out.style = style;
+        else delete out.style;
+      }
       return out;
     }),
   };
@@ -610,7 +680,9 @@ export async function updateNode(
     id = args.newId;
     changes.push('id');
   }
-  if (!changes.length) throw new ToolError('Nothing to update: pass label, icon, parent or newId');
+  if (!changes.length) {
+    throw new ToolError('Nothing to update: pass label, icon, parent, style or newId');
+  }
 
   const { diagram: out, laidOut } = await maybeLayout(d, moved ? args.layout : false);
   await saveDiagram(abs, out);

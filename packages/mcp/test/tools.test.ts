@@ -214,6 +214,85 @@ describe('editing', () => {
     await expect(tools.updateNode(ctx, { path: 'd.mmd', id: 'b' })).rejects.toThrow(/Nothing/);
   });
 
+  it('sets, changes and clears node colors, which round-trip through read_diagram', async () => {
+    await tools.addGroup(ctx, { path: 'd.mmd', id: 'vpc', label: 'VPC' });
+    await tools.addService(ctx, { path: 'd.mmd', id: 'a', label: 'A', parent: 'vpc' });
+    await tools.addJunction(ctx, { path: 'd.mmd', id: 'j' });
+
+    // Set: like the app's swatches, fill and stroke share a palette name.
+    const r = await tools.updateNode(ctx, {
+      path: 'd.mmd',
+      id: 'a',
+      style: { fill: 'blue', stroke: 'blue' },
+    });
+    expect(r.changed).toEqual(['style']);
+    expect(fileText('d.mmd')).toContain('%% @style a fill=blue stroke=blue');
+    let read = await tools.readDiagram(ctx, { path: 'd.mmd' });
+    expect(read.summary.nodes.find((n) => n.id === 'a')?.style).toEqual({
+      fill: 'blue',
+      stroke: 'blue',
+    });
+    expect(read.summary.nodes.find((n) => n.id === 'vpc')?.style).toBeUndefined();
+
+    // Change: omitted keys are kept, hex is normalized to lowercase, null clears one key.
+    await tools.updateNode(ctx, {
+      path: 'd.mmd',
+      id: 'a',
+      style: { color: '#FFF', stroke: null },
+    });
+    read = await tools.readDiagram(ctx, { path: 'd.mmd' });
+    expect(read.summary.nodes.find((n) => n.id === 'a')?.style).toEqual({
+      fill: 'blue',
+      color: '#fff',
+    });
+    expect(fileText('d.mmd')).toContain('%% @style a color=#fff fill=blue');
+
+    // Groups take colors too, and a repeat is a no-op (idempotent).
+    await tools.updateNode(ctx, { path: 'd.mmd', id: 'vpc', style: { stroke: '#2563eb' } });
+    const before = fileText('d.mmd');
+    await tools.updateNode(ctx, { path: 'd.mmd', id: 'vpc', style: { stroke: '#2563eb' } });
+    expect(fileText('d.mmd')).toBe(before);
+    expect(before).toContain('%% @style vpc stroke=#2563eb');
+
+    // Clear: style: null drops the whole line; clearing the last key does too.
+    await tools.updateNode(ctx, { path: 'd.mmd', id: 'vpc', style: null });
+    await tools.updateNode(ctx, { path: 'd.mmd', id: 'a', style: { fill: null, color: null } });
+    expect(fileText('d.mmd')).not.toContain('@style');
+    read = await tools.readDiagram(ctx, { path: 'd.mmd' });
+    expect(read.summary.nodes.every((n) => n.style === undefined)).toBe(true);
+
+    // Rejections: bad colors list the palette, junctions have no colors, empty patches say so.
+    await expect(
+      tools.updateNode(ctx, { path: 'd.mmd', id: 'a', style: { fill: 'rebeccapurple' } }),
+    ).rejects.toThrow(/Invalid fill "rebeccapurple".*blue, green, orange, red, purple, gray/);
+    await expect(
+      tools.updateNode(ctx, { path: 'd.mmd', id: 'a', style: { stroke: 'url(x)' } }),
+    ).rejects.toThrow(/Invalid stroke/);
+    await expect(
+      tools.updateNode(ctx, { path: 'd.mmd', id: 'j', style: { fill: 'red' } }),
+    ).rejects.toThrow(/Junctions cannot be styled/);
+    await expect(tools.updateNode(ctx, { path: 'd.mmd', id: 'a', style: {} })).rejects.toThrow(
+      /at least one of color, fill, stroke/,
+    );
+    expect(fileText('d.mmd')).not.toContain('@style');
+  });
+
+  it('keeps colors across a rename and a move', async () => {
+    await tools.addGroup(ctx, { path: 'd.mmd', id: 'vpc', label: 'VPC' });
+    await tools.addService(ctx, { path: 'd.mmd', id: 'a', label: 'A' });
+    await tools.updateNode(ctx, {
+      path: 'd.mmd',
+      id: 'a',
+      style: { fill: 'teal', stroke: 'teal' },
+    });
+    await tools.updateNode(ctx, { path: 'd.mmd', id: 'a', newId: 'alpha', parent: 'vpc' });
+    const read = await tools.readDiagram(ctx, { path: 'd.mmd' });
+    expect(read.summary.nodes.find((n) => n.id === 'alpha')).toMatchObject({
+      parent: 'vpc',
+      style: { fill: 'teal', stroke: 'teal' },
+    });
+  });
+
   it('removes a group with its children and edges', async () => {
     await tools.addGroup(ctx, { path: 'd.mmd', id: 'vpc', label: 'VPC' });
     await tools.addService(ctx, { path: 'd.mmd', id: 'a', label: 'A', parent: 'vpc' });

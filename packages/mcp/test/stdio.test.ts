@@ -139,6 +139,38 @@ describe('opsdraw MCP server over stdio', () => {
     expect(read.mermaid).toMatch(/api:[TBLR] -\[sql\]-> [TBLR]:db/);
   });
 
+  it('colors a node with update_node and reads the style back', async () => {
+    await callOk('create_diagram', { path: 'arch/colors.mmd' });
+    await callOk('add_service', { path: 'arch/colors.mmd', id: 'db', label: 'DB' });
+    const r = await callOk<{ changed: string[] }>('update_node', {
+      path: 'arch/colors.mmd',
+      id: 'db',
+      style: { fill: 'green', stroke: '#16A34A' },
+    });
+    expect(r.changed).toEqual(['style']);
+    type Read = { mermaid: string; summary: { nodes: { id: string; style?: object }[] } };
+    let read = await callOk<Read>('read_diagram', { path: 'arch/colors.mmd' });
+    expect(read.mermaid).toContain('%% @style db fill=green stroke=#16a34a');
+    expect(read.summary.nodes[0]?.style).toEqual({ fill: 'green', stroke: '#16a34a' });
+
+    // JSON null travels through the schema both per key and for the whole style.
+    await callOk('update_node', { path: 'arch/colors.mmd', id: 'db', style: { stroke: null } });
+    read = await callOk<Read>('read_diagram', { path: 'arch/colors.mmd' });
+    expect(read.summary.nodes[0]?.style).toEqual({ fill: 'green' });
+    await callOk('update_node', { path: 'arch/colors.mmd', id: 'db', style: null });
+    read = await callOk<Read>('read_diagram', { path: 'arch/colors.mmd' });
+    expect(read.summary.nodes[0]?.style).toBeUndefined();
+    expect(read.mermaid).not.toContain('@style');
+
+    const bad = await call('update_node', {
+      path: 'arch/colors.mmd',
+      id: 'db',
+      style: { fill: 'hotpink' },
+    });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0]?.text).toMatch(/Invalid fill "hotpink".*palette name \(blue, green/);
+  });
+
   it('converts a flowchart written with write_diagram', async () => {
     const r = await callOk<{ written: boolean; convertedFromFlowchart: boolean; mermaid: string }>(
       'write_diagram',

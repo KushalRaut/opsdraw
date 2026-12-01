@@ -1,7 +1,8 @@
 # opsdraw-mcp
 
 An [MCP](https://modelcontextprotocol.io) server that lets AI assistants create and edit
-OpsDraw architecture diagrams and import Terraform into them.
+OpsDraw architecture diagrams and import infrastructure code (Terraform HCL, Terraform plan and
+state JSON, Kubernetes, CloudFormation and more) into them.
 
 Diagrams are plain Mermaid `architecture-beta` files (`.mmd` / `.mermaid`), so they render on
 GitHub and GitLab as-is. Canvas positions are kept in `%% @pos <id> x y [w h]` comment lines, and
@@ -40,32 +41,93 @@ claude mcp add opsdraw --env OPSDRAW_ROOT=/path/to/repo -- npx -y opsdraw-mcp
 
 Set `OPSDRAW_ROOT` for Claude Desktop, whose working directory is not your project.
 
+### Cursor
+
+Add the same entry to `~/.cursor/mcp.json` (or `.cursor/mcp.json` in the project):
+
+```json
+{
+  "mcpServers": {
+    "opsdraw": {
+      "command": "npx",
+      "args": ["-y", "opsdraw-mcp"],
+      "env": { "OPSDRAW_ROOT": "/path/to/your/repo" }
+    }
+  }
+}
+```
+
+### VS Code
+
+VS Code reads `.vscode/mcp.json` in the workspace, with a `servers` key instead of `mcpServers`:
+
+```json
+{
+  "servers": {
+    "opsdraw": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "opsdraw-mcp"],
+      "env": { "OPSDRAW_ROOT": "${workspaceFolder}" }
+    }
+  }
+}
+```
+
+### Windsurf
+
+Add the entry to `~/.codeium/windsurf/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "opsdraw": {
+      "command": "npx",
+      "args": ["-y", "opsdraw-mcp"],
+      "env": { "OPSDRAW_ROOT": "/path/to/your/repo" }
+    }
+  }
+}
+```
+
 ## Security
 
 Every path is resolved against `OPSDRAW_ROOT` (or the working directory when it is unset), and
 paths that leave that root, including through `..`, other drives or symlinks, are rejected.
-Diagram tools only read and write `.mmd` / `.mermaid` files; the Terraform importer only reads
-`.tf` files and skips symlinks and hidden directories.
+Diagram tools only read and write `.mmd` / `.mermaid` files; the importers only read files with
+infrastructure-code extensions (`.tf`, `.yaml`, `.json`, `.tfstate`, ...) and skip symlinks and
+hidden directories.
 
 ## Tools
 
-| Tool               | What it does                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `create_diagram`   | Create an empty diagram (parent directories are created; `overwrite` to replace).                                               |
-| `read_diagram`     | Return the Mermaid text plus a JSON summary of nodes and edges.                                                                 |
-| `write_diagram`    | Replace a diagram with Mermaid text. Flowcharts are converted. Invalid text is not written; errors come back with line numbers. |
-| `add_service`      | Add a service (`id` derived from `label` when omitted; optional `icon`, `parent`).                                              |
-| `add_group`        | Add a group, optionally nested in another group.                                                                                |
-| `add_junction`     | Add a junction for splitting or merging edges.                                                                                  |
-| `connect`          | Add an edge (`arrow`: none, forward, back, both; sides picked from positions).                                                  |
-| `disconnect`       | Remove the edges between two nodes.                                                                                             |
-| `update_node`      | Change label, icon, parent (`null` to un-nest) or id (`newId`, references updated).                                             |
-| `remove`           | Remove a node and its edges; removing a group removes its contents.                                                             |
-| `auto_layout`      | Re-lay out the whole diagram with ELK (`RIGHT` or `DOWN`).                                                                      |
-| `import_terraform` | Turn a `.tf` file or directory (optionally `recursive`) into a diagram; merges into an existing output (see below).             |
-| `import_iac`       | Same for Terraform, CloudFormation, Kubernetes, Compose, cluster configs, Ansible inventories and Nomad jobs.                   |
-| `list_icons`       | Search the curated catalog, Mermaid built-ins and all Lucide icons (`lucide:<name>`).                                           |
-| `validate`         | Check a file or Mermaid text without writing anything: parse `errors` plus lint `issues` (see below).                           |
+| Tool               | What it does                                                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `describe_format`  | Explain the diagram file format (Mermaid `architecture-beta` plus the `%% @pos`, `%% @route` and `%% @style` lines).                                                              |
+| `create_diagram`   | Create an empty diagram (parent directories are created; `overwrite` to replace).                                                                                                 |
+| `read_diagram`     | Return the Mermaid text plus a JSON summary of nodes (with `style` colors where set) and edges.                                                                                   |
+| `write_diagram`    | Replace a diagram with Mermaid text. Flowcharts are converted. Invalid text is not written; errors come back with line numbers.                                                   |
+| `add_service`      | Add a service (`id` derived from `label` when omitted; optional `icon`, `parent`).                                                                                                |
+| `add_group`        | Add a group, optionally nested in another group.                                                                                                                                  |
+| `add_junction`     | Add a junction for splitting or merging edges.                                                                                                                                    |
+| `connect`          | Add an edge (`arrow`: none, forward, back, both; sides picked from positions).                                                                                                    |
+| `disconnect`       | Remove the edges between two nodes.                                                                                                                                               |
+| `update_node`      | Change label, icon, parent (`null` to un-nest), colors (`style`, see below) or id (`newId`, references updated).                                                                  |
+| `remove`           | Remove a node and its edges; removing a group removes its contents.                                                                                                               |
+| `auto_layout`      | Re-lay out the whole diagram with ELK (`RIGHT` or `DOWN`).                                                                                                                        |
+| `import_terraform` | Turn a `.tf` file or directory (optionally `recursive`) into a diagram; merges into an existing output (see below).                                                               |
+| `import_iac`       | Same for Terraform (HCL, plus `terraform show -json` plan/state output and `.tfstate`), CloudFormation, Kubernetes, Compose, cluster configs, Ansible inventories and Nomad jobs. |
+| `list_icons`       | Search the curated catalog, Mermaid built-ins and all Lucide icons (`lucide:<name>`).                                                                                             |
+| `validate`         | Check a file or Mermaid text without writing anything: parse `errors` plus lint `issues` (see below).                                                                             |
+
+### Colors
+
+`update_node` takes a `style` object with any of `fill` (background), `stroke` (border) and
+`color` (label text). Each is a `#rgb` / `#rrggbb` hex or one of the palette names `blue`,
+`green`, `orange`, `red`, `purple`, `gray`, `teal`, `yellow`; palette names follow the app's
+light and dark themes. Keys you leave out are kept, `null` clears one key, and `style: null`
+removes every color. Services and groups can be colored, junctions cannot. The app's color
+swatches set `fill` and `stroke` to the same palette name. `read_diagram` reports the colors as
+`style` on each node that has them.
 
 ### Layout
 
