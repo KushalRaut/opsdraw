@@ -7,7 +7,10 @@ webview (WebView2 on Windows, WebKit on macOS and Linux), so installers are smal
 The desktop shell adds native open/save dialogs and reads and writes only the files you pick in
 them. It has no broader filesystem, shell or network permissions (see
 `src-tauri/capabilities/default.json` and the content security policy in
-`src-tauri/tauri.conf.json`). `.mmd` and `.mermaid` files are associated with the app.
+`src-tauri/tauri.conf.json`). `.mmd` and `.mermaid` files are associated with the app: a file
+double-clicked or passed on the command line opens at launch, and on macOS files opened while the
+app runs replace the current document (after a prompt if it has unsaved changes). Only the first of
+several files is opened.
 
 ## Download
 

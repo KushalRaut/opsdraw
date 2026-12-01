@@ -42,6 +42,7 @@ import {
   type PaneId,
 } from './panes';
 import { FocusToggle, PANE_SHORTCUTS, PaneToggle, Workspace } from './Workspace';
+import { desktopHandle, desktopLaunchFiles, isDesktop, onDesktopOpenFiles } from './desktop';
 import {
   NoEmbeddedSourceError,
   download,
@@ -234,13 +235,50 @@ export function App() {
       return;
     }
     if (!f) return;
-    handle.current = f.handle;
-    lastModified.current = f.lastModified;
-    setFileName(f.name);
-    setSavedText(f.text);
-    undo.current = [];
-    await loadText(f.text);
+    await showOpened(f);
   }
+
+  /** Makes an opened file the document: title, dirty tracking and the on-disk poll follow it. */
+  const showOpened = useCallback(
+    async (f: OpenedFile) => {
+      handle.current = f.handle;
+      lastModified.current = f.lastModified;
+      setFileName(f.name);
+      setSavedText(f.text);
+      undo.current = [];
+      await loadText(f.text);
+    },
+    [loadText],
+  );
+
+  // Desktop: open the file the app was launched with, and files opened while it runs (macOS).
+  // Only the first of several files opens; the app shows one document at a time.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const openPath = async (paths: string[], running: boolean) => {
+      const [path] = paths;
+      if (!path) return;
+      // Only a file opened while running can replace unsaved work; at launch there is none yet.
+      const dirty = running && textRef.current !== savedTextRef.current;
+      if (dirty && !confirm(t('file.discardConfirm'))) return;
+      try {
+        const h = desktopHandle(path);
+        const file = await h.getFile();
+        await showOpened({
+          name: file.name,
+          text: await file.text(),
+          handle: h,
+          lastModified: file.lastModified,
+        });
+      } catch (e) {
+        console.error(`Could not open ${path}`, e);
+      }
+    };
+    // Listen before asking, so a file arriving in between is not delivered twice (see lib.rs).
+    const stop = onDesktopOpenFiles((paths) => void openPath(paths, true));
+    void desktopLaunchFiles().then((paths) => openPath(paths, false));
+    return stop;
+  }, [showOpened, t]);
 
   async function doSave(as = false) {
     flushParse();

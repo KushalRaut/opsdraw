@@ -77,3 +77,31 @@ export async function desktopPickFiles(accept: string, multiple: boolean): Promi
   const paths = await desktopOpen(accept, multiple);
   return Promise.all(paths.map((p) => desktopHandle(p).getFile()));
 }
+
+/**
+ * Files the app was launched with (double-click on a .mmd, "Open with"). The shell holds them
+ * until the page asks, since an event sent before the page loaded would be lost. Each call
+ * returns only files not handed over yet, so React's double-invoked effects don't open twice.
+ */
+export async function desktopLaunchFiles(): Promise<string[]> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string[]>('launch_files');
+}
+
+/**
+ * Files opened while the app is already running (macOS sends them to the running instance).
+ * Returns a function that stops listening.
+ */
+export function onDesktopOpenFiles(cb: (paths: string[]) => void): () => void {
+  let stop: (() => void) | undefined;
+  let stopped = false;
+  void import('@tauri-apps/api/event').then(async ({ listen }) => {
+    const unlisten = await listen<string[]>('open-files', (e) => cb(e.payload));
+    if (stopped) unlisten();
+    else stop = unlisten;
+  });
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}
