@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "opsdraw": {
+      "command": "npx",
+      "args": ["-y", "opsdraw-mcp"]
+    }
+  }
+}

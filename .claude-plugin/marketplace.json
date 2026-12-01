@@ -1,0 +1,14 @@
+{
+  "name": "opsdraw",
+  "owner": { "name": "Eran Markus", "url": "https://github.com/eran132" },
+  "description": "OpsDraw: architecture diagrams as code, for AI assistants.",
+  "plugins": [
+    {
+      "name": "opsdraw",
+      "source": "./packages/mcp",
+      "description": "OpsDraw MCP server and the architecture-diagram skill.",
+      "category": "development",
+      "tags": ["mcp", "diagrams", "mermaid", "terraform", "kubernetes"]
+    }
+  ]
+}

@@ -159,7 +159,16 @@ Give Claude Code (or any MCP client) the diagram tools:
 claude mcp add opsdraw -- npx -y opsdraw-mcp
 ```
 
-See [packages/mcp/README.md](packages/mcp/README.md) for the full tool list and client configs.
+Or install it as a Claude Code plugin, which adds a skill that teaches Claude how to build and
+maintain the diagrams:
+
+```bash
+claude plugin marketplace add eran132/opsdraw
+claude plugin install opsdraw@opsdraw
+```
+
+See [packages/mcp/README.md](packages/mcp/README.md) for the full tool list, the skill and configs
+for Claude Desktop, Cursor, VS Code and Windsurf.
 
 ## Project layout
 

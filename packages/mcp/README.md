@@ -25,6 +25,21 @@ The server works inside the directory Claude Code was started in. To pin it to a
 claude mcp add opsdraw --env OPSDRAW_ROOT=/path/to/repo -- npx -y opsdraw-mcp
 ```
 
+### Claude Code plugin (server + skill)
+
+The plugin installs the server together with the `architecture-diagram` skill, which teaches
+Claude the workflow: model, build with `layout: false`, one `auto_layout`, `validate`, and how to
+keep hand-made positions and merge re-imports.
+
+```sh
+claude plugin marketplace add eran132/opsdraw
+claude plugin install opsdraw@opsdraw
+```
+
+The skill alone is in [skills/architecture-diagram/SKILL.md](skills/architecture-diagram/SKILL.md)
+(also shipped in the npm package) and works with any agent that reads
+[Agent Skills](https://agentskills.io).
+
 ### Claude Desktop (or any MCP client using a JSON config)
 
 ```json
@@ -180,6 +195,15 @@ when the file existed) return a compact `diff` with the non-empty lists among `a
 npm run build -w opsdraw-mcp   # bundles to dist/index.js
 npm test -w opsdraw-mcp
 ```
+
+### Publishing
+
+`package.json`, `server.json` and `.claude-plugin/plugin.json` carry the same version (a test
+checks). To release: bump it in all three, commit, and push a tag `mcp-v<version>`. The
+`Publish MCP server` workflow then publishes to npm with provenance (through npm trusted
+publishing, so no token lives in the repository) and lists the version in the
+[MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.eran132/opsdraw`. Run the
+workflow by hand with "dry run" to check everything without publishing.
 
 ## License
 

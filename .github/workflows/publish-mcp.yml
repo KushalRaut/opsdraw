@@ -1,0 +1,80 @@
+name: Publish MCP server
+
+# Publishes opsdraw-mcp to npm (with provenance, through npm trusted publishing) and lists the
+# release in the MCP Registry. Run it by pushing a tag like mcp-v0.1.1, or manually from the
+# Actions tab with "dry run" on to build, test and validate without publishing anything.
+#
+# One-time setup on npmjs.com: add this repository and workflow file as a trusted publisher of
+# the opsdraw-mcp package. No npm token is stored in the repository.
+on:
+  push:
+    tags: ['mcp-v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build, test and validate only; publish nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance and MCP Registry login, both through GitHub OIDC
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.21
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest && npm --version
+      - run: npm ci
+      - run: npm run build -w opsdraw-mcp
+      - run: npm run test -w opsdraw-mcp
+
+      - name: Check that the tag, package.json and server.json agree on the version
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          pkg=$(node -p "require('./packages/mcp/package.json').version")
+          srv=$(node -p "require('./packages/mcp/server.json').version")
+          srvpkg=$(node -p "require('./packages/mcp/server.json').packages[0].version")
+          echo "package.json=$pkg server.json=$srv server.json#packages=$srvpkg tag=$REF_NAME"
+          [ "$pkg" = "$srv" ] && [ "$pkg" = "$srvpkg" ] || { echo "versions differ"; exit 1; }
+          if [ "$IS_TAG" = "true" ] && [ "mcp-v$pkg" != "$REF_NAME" ]; then
+            echo "tag $REF_NAME does not match version $pkg"; exit 1
+          fi
+
+      - name: Show what would be published
+        run: npm pack --dry-run -w opsdraw-mcp
+
+      - name: Install mcp-publisher
+        shell: bash
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" \
+            | tar xz mcp-publisher
+          ./mcp-publisher --help | head -5
+
+      - name: Validate server.json
+        working-directory: packages/mcp
+        run: ../../mcp-publisher validate
+
+      - name: Publish to npm
+        if: ${{ github.event_name == 'push' || !inputs.dry_run }}
+        run: npm publish -w opsdraw-mcp --provenance --access public
+
+      - name: Publish to the MCP Registry
+        if: ${{ github.event_name == 'push' || !inputs.dry_run }}
+        working-directory: packages/mcp
+        run: |
+          ../../mcp-publisher login github-oidc
+          ../../mcp-publisher publish
