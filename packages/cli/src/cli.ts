@@ -66,8 +66,9 @@ Exit codes: 0 ok, 1 errors or drift (--check), 2 usage error or missing file.
 
 const IMPORT_HELP = `Usage: opsdraw import <path...> -o <out.mmd> [options]
 
-Reads infrastructure-as-code files (.tf .yaml .yml .json .template .ini .nomad .hcl, and
-extension-less hosts/inventory files) and writes a Mermaid architecture-beta diagram.
+Reads infrastructure-as-code files (.tf .tofu .yaml .yml .json .tfstate .template .ini .nomad
+.hcl, and extension-less hosts/inventory files) and writes a Mermaid architecture-beta diagram.
+Terraform/OpenTofu are read from source, or exactly from \`terraform show -json\` plan/state output.
 Symlinks, dot-directories and node_modules are skipped when walking directories.
 
 If <out.mmd> already exists, positions, group sizes and edge sides of nodes that are still

@@ -87,7 +87,10 @@ Legend: ✅ done · 🔜 next · 📋 planned
 
 ## Platform
 
-- 📋 **Desktop app (Tauri)** for Windows, macOS and Linux, with native file watching.
-- ✅ **CLI** (`opsdraw export`, `import`, `check`) sharing code with the MCP server.
-- 📋 **Git merge driver** that resolves `@pos` conflicts, and a visual diff for pull requests.
+- ✅ **Desktop app (Tauri)** for Windows, macOS and Linux. Native file watching is still 📋: the
+  app polls the open file for outside changes.
+- ✅ **CLI** (`opsdraw import` with `--check`, `export`, `validate`, `diff`) sharing code with the
+  MCP server, plus a GitHub Action for the drift check.
+- ✅ **Git merge driver** that resolves `@pos` conflicts (`opsdraw merge-driver`, installed by
+  `opsdraw git-setup`). 📋 A visual diff for pull requests.
 - 📋 **Real-time collaboration** later, through a CRDT on the text (Yjs + CodeMirror).

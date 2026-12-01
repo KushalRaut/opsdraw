@@ -32,8 +32,8 @@ and can be generated from your infrastructure code or by an AI assistant over MC
   [TRADEMARKS.md](TRADEMARKS.md).
 - **Multilingual.** English, Hebrew, Arabic, Spanish, French, German, Japanese and Chinese, with
   full right-to-left support.
-- **Cross-platform.** Runs in any modern browser today; a Windows/macOS/Linux desktop shell
-  (Tauri) is planned.
+- **Cross-platform.** Runs in any modern browser, and as a Windows/macOS/Linux desktop app
+  (Tauri) with native open/save dialogs; see [packages/desktop/README.md](packages/desktop/README.md).
 
 ## Keep diagrams in sync with your infrastructure
 
@@ -163,12 +163,13 @@ See [packages/mcp/README.md](packages/mcp/README.md) for the full tool list and 
 
 ## Project layout
 
-| Package         | What it is                                                               |
-| --------------- | ------------------------------------------------------------------------ |
-| `packages/core` | Diagram model, Mermaid parser/serializer, IaC importers, ELK auto-layout |
-| `packages/app`  | The editor (React, React Flow, CodeMirror, Mermaid)                      |
-| `packages/cli`  | The `opsdraw` command-line tool and GitHub Action                        |
-| `packages/mcp`  | The MCP server                                                           |
+| Package            | What it is                                                               |
+| ------------------ | ------------------------------------------------------------------------ |
+| `packages/core`    | Diagram model, Mermaid parser/serializer, IaC importers, ELK auto-layout |
+| `packages/app`     | The editor (React, React Flow, CodeMirror, Mermaid)                      |
+| `packages/cli`     | The `opsdraw` command-line tool and GitHub Action                        |
+| `packages/mcp`     | The MCP server                                                           |
+| `packages/desktop` | The Tauri desktop shell around the editor                                |
 
 ## Testing
 

@@ -27,7 +27,8 @@ runs:
     - uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
-    # The CLI is not on npm yet, so it is built from this action's own checkout.
+    # Built from this action's own checkout so the check runs the same code as the action's ref,
+    # without a network fetch of the npm package.
     - name: Build the OpsDraw CLI
       shell: bash
       working-directory: ${{ github.action_path }}

@@ -31,9 +31,11 @@ opsdraw --version
 
 ### import
 
-Reads Terraform (`.tf`), CloudFormation, Kubernetes manifests, Docker Compose, cluster configs
-(k0sctl, Talos, RKE2, ...), Ansible inventories and Nomad jobs. Directories contribute files
-ending in `.tf .yaml .yml .json .template .ini .nomad .hcl` plus extension-less `hosts` /
+Reads Terraform and OpenTofu (`.tf`, `.tofu`, or the exact output of `terraform show -json` /
+`tofu show -json` for a plan or state, and `.tfstate` files), CloudFormation, Kubernetes
+manifests, Docker Compose, cluster configs (k0sctl, Talos, RKE2, ...), Ansible inventories and
+Nomad jobs. Directories contribute files ending in
+`.tf .tofu .yaml .yml .json .tfstate .template .ini .nomad .hcl` plus extension-less `hosts` /
 `inventory` files; `--recursive` walks sub-directories. Symlinks, dot-directories and
 `node_modules` are skipped. Unrecognized files are listed as skipped.
 
