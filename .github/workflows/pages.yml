@@ -1,0 +1,58 @@
+name: Pages
+
+# Publishes the web app (packages/app) to GitHub Pages as a zero-signup demo at
+# https://eran132.github.io/opsdraw/. Runs on every push to main that touches the app, the core
+# library it bundles or the root config they build with, or manually from the Actions tab. It
+# deploys the same bundle the desktop shell loads: assets use relative paths, so it works under the
+# /opsdraw/ sub-path as-is.
+#
+# One-time setup: Settings → Pages → Source: GitHub Actions
+# (or `gh api -X POST repos/eran132/opsdraw/pages -f build_type=workflow`).
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/app/**
+      - packages/core/**
+      - package.json
+      - package-lock.json
+      - tsconfig.base.json # extended by packages/app/tsconfig.json; tsc and Vite both read it
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time. A run that is already deploying is left to finish rather than
+# cancelled, so the site never ends up half-updated.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @opsdraw/app
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/app/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # publish the uploaded artifact
+      id-token: write # prove to Pages that the deployment comes from this workflow (OIDC)
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
