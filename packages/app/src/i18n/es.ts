@@ -208,6 +208,8 @@ const es: Messages = {
     showView: 'Mostrar {{name}}',
   },
   panes: {
+    wheelPan: 'Rueda: desplazar',
+    wheelZoom: 'Rueda: acercar o alejar',
     menu: 'Ver',
     name: { palette: 'Paleta', editor: 'Editor de código', inspector: 'Propiedades' },
     show: {

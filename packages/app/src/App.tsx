@@ -21,6 +21,7 @@ import { Canvas, type Selection } from './Canvas';
 import { Editor } from './Editor';
 import { Inspector } from './Inspector';
 import { Palette, useIconTitle } from './Palette';
+import { storage } from './storage';
 import { Preview } from './Preview';
 import { resolveIcon, searchIcons } from './icons';
 import { layoutDiagram } from './layout';
@@ -81,6 +82,11 @@ export function App() {
   const [selection, setSelection] = useState<Selection>(null);
   const [fitKey, setFitKey] = useState(0);
   const [focusLabel, setFocusLabel] = useState(0);
+  const [wheelZoom, setWheelZoom] = useState(() => storage.get('wheel-mode') === 'zoom');
+  function changeWheelMode(zoom: boolean) {
+    setWheelZoom(zoom);
+    storage.set('wheel-mode', zoom ? 'zoom' : 'pan');
+  }
   const [view, setView] = useState<'canvas' | 'preview'>('canvas');
   const [packsOpen, setPacksOpen] = useState(false);
   const [diskVersion, setDiskVersion] = useState<OpenedFile | null>(null);
@@ -782,6 +788,8 @@ export function App() {
     // Direction and language live on the app root, not <html>, so the editor can be embedded.
     <div className="app" dir={isRtlLanguage(i18n.language) ? 'rtl' : 'ltr'} lang={i18n.language}>
       <AppBar
+        wheelZoom={wheelZoom}
+        onWheelZoom={changeWheelMode}
         fileName={fileName}
         dirty={dirty}
         legend={legend}
@@ -864,6 +872,7 @@ export function App() {
               </div>
               {view === 'canvas' ? (
                 <Canvas
+                  wheelZoom={wheelZoom}
                   diagram={diagram}
                   onChange={editDiagram}
                   selection={selection}

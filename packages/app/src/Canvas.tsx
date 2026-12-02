@@ -63,6 +63,7 @@ export const DRAG_MIME = 'application/x-opsdraw';
 const GROUP_DEFAULT = { w: 320, h: 220 };
 
 interface Props {
+  wheelZoom: boolean;
   diagram: Diagram;
   onChange(d: Diagram): void;
   selection: Selection;
@@ -132,7 +133,15 @@ type CanvasKeyEvent = Pick<
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
 > & { target: EventTarget | null };
 
-export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditLabel }: Props) {
+export function Canvas({
+  wheelZoom,
+  diagram,
+  onChange,
+  selection,
+  onSelect,
+  fitKey,
+  onEditLabel,
+}: Props) {
   const rf = useReactFlow<ArchFlowNode>();
   const theme = useTheme().resolved;
   const selectedKey = selectedNodeIds(selection).join('\n');
@@ -554,6 +563,9 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
           disableKeyboardA11y
           onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}
           colorMode={theme}
+          panOnScroll={!wheelZoom}
+          zoomOnScroll={wheelZoom}
+          zoomOnPinch
           snapToGrid
           snapGrid={[8, 8]}
           fitView
