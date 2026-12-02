@@ -49,8 +49,12 @@ const SIZE = { width: 1280, height: 800 };
 /** Long enough for viewers to read what changed in the editor. */
 const PAUSE = 600;
 const GIF_LIMIT = 4 * 1024 * 1024;
-/** For scripts/gif.mjs: how different a pixel must be from the one on screen to be redrawn. */
-const GIF_TOLERANCE = 8;
+/**
+ * For scripts/gif.mjs: how different a pixel must be from the one on screen to be redrawn
+ * (GIF_TOLERANCE in the environment overrides it). Keep it small: light group backgrounds differ
+ * from white by only a few levels, and with a larger value they linger as ghosts after a pan.
+ */
+const GIF_TOLERANCE = Number(process.env.GIF_TOLERANCE ?? 2);
 /** `--keep` leaves the work directory (video, frames) in place and prints where it is. */
 const KEEP = process.argv.includes('--keep');
 /** `--ffmpeg-gif` encodes with ffmpeg's palettegen/paletteuse instead of scripts/gif.mjs. */
