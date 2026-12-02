@@ -103,6 +103,10 @@ const he: Messages = {
     keepMine: 'השארת הגרסה שלי',
     discardConfirm: 'לבטל את השינויים שלא נשמרו?',
     noEmbeddedSource: 'בתמונה הזו אין תרשים OpsDraw מוטמע.',
+    draftRecover: 'לשחזר טיוטה שלא נשמרה מהשעה {{time}}?',
+    draftDiffers: 'הטיוטה מהשעה {{time}} שונה מהקובץ בדיסק.',
+    recover: 'שחזור',
+    discard: 'מחיקה',
   },
   packs: {
     title: 'חבילות אייקונים',
@@ -226,7 +230,12 @@ const he: Messages = {
     focusStatus: 'מצב מיקוד: הקישו Esc כדי להציג שוב את החלוניות.',
     reset: 'איפוס הפריסה',
   },
-  status: { saved: 'נשמר', terraformImported: 'יובאו {{count}} משאבים' },
+  status: {
+    saved: 'נשמר',
+    unsaved: 'לא נשמר',
+    unsavedDraft: 'לא נשמר - טיוטה שמורה בדפדפן',
+    terraformImported: 'יובאו {{count}} משאבים',
+  },
 };
 
 export default he;

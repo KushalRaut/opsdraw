@@ -104,6 +104,10 @@ const es: Messages = {
     keepMine: 'Conservar el mío',
     discardConfirm: '¿Descartar los cambios sin guardar?',
     noEmbeddedSource: 'Esta imagen no contiene un diagrama de OpsDraw incrustado.',
+    draftRecover: '¿Recuperar el borrador sin guardar de las {{time}}?',
+    draftDiffers: 'El borrador de las {{time}} difiere del archivo en el disco.',
+    recover: 'Recuperar',
+    discard: 'Descartar',
   },
   packs: {
     title: 'Paquetes de iconos',
@@ -236,7 +240,12 @@ const es: Messages = {
     focusStatus: 'Modo enfoque: pulsa Esc para volver a mostrar los paneles.',
     reset: 'Restablecer el diseño',
   },
-  status: { saved: 'Guardado', terraformImported: 'Se importaron {{count}} recursos' },
+  status: {
+    saved: 'Guardado',
+    unsaved: 'Sin guardar',
+    unsavedDraft: 'Sin guardar - borrador conservado en el navegador',
+    terraformImported: 'Se importaron {{count}} recursos',
+  },
 };
 
 export default es;

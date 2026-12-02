@@ -102,6 +102,10 @@ const ar: Messages = {
     keepMine: 'الاحتفاظ بنسختي',
     discardConfirm: 'هل تريد تجاهل التغييرات غير المحفوظة؟',
     noEmbeddedSource: 'لا تحتوي هذه الصورة على مخطط OpsDraw مضمّن.',
+    draftRecover: 'هل تريد استعادة المسودة غير المحفوظة من {{time}}؟',
+    draftDiffers: 'المسودة من {{time}} تختلف عن الملف على القرص.',
+    recover: 'استعادة',
+    discard: 'تجاهل',
   },
   packs: {
     title: 'حزم الأيقونات',
@@ -234,7 +238,12 @@ const ar: Messages = {
     focusStatus: 'وضع التركيز: اضغط Esc لإظهار الألواح مرة أخرى.',
     reset: 'إعادة تعيين التخطيط',
   },
-  status: { saved: 'تم الحفظ', terraformImported: 'تم استيراد {{count}} مورد' },
+  status: {
+    saved: 'تم الحفظ',
+    unsaved: 'غير محفوظ',
+    unsavedDraft: 'غير محفوظ - المسودة محفوظة في المتصفح',
+    terraformImported: 'تم استيراد {{count}} مورد',
+  },
 };
 
 export default ar;

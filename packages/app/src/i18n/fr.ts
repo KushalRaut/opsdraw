@@ -105,6 +105,10 @@ const fr: Messages = {
     keepMine: 'Garder ma version',
     discardConfirm: 'Abandonner les modifications non enregistrées ?',
     noEmbeddedSource: 'Cette image ne contient pas de diagramme OpsDraw intégré.',
+    draftRecover: 'Récupérer le brouillon non enregistré de {{time}} ?',
+    draftDiffers: 'Le brouillon de {{time}} diffère du fichier sur le disque.',
+    recover: 'Récupérer',
+    discard: 'Abandonner',
   },
   packs: {
     title: "Packs d'icônes",
@@ -237,7 +241,12 @@ const fr: Messages = {
     focusStatus: 'Mode concentration : appuyez sur Échap pour réafficher les panneaux.',
     reset: 'Réinitialiser la disposition',
   },
-  status: { saved: 'Enregistré', terraformImported: '{{count}} ressources importées' },
+  status: {
+    saved: 'Enregistré',
+    unsaved: 'Non enregistré',
+    unsavedDraft: 'Non enregistré - brouillon conservé dans le navigateur',
+    terraformImported: '{{count}} ressources importées',
+  },
 };
 
 export default fr;

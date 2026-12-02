@@ -101,6 +101,10 @@ const en = {
     keepMine: 'Keep mine',
     discardConfirm: 'Discard unsaved changes?',
     noEmbeddedSource: 'This image has no embedded OpsDraw diagram.',
+    draftRecover: 'Recover unsaved draft from {{time}}?',
+    draftDiffers: 'Draft from {{time}} differs from the file on disk.',
+    recover: 'Recover',
+    discard: 'Discard',
   },
   packs: {
     title: 'Icon packs',
@@ -225,7 +229,12 @@ const en = {
     focusStatus: 'Focus mode: press Esc to show the panels again.',
     reset: 'Reset layout',
   },
-  status: { saved: 'Saved', terraformImported: 'Imported {{count}} resources' },
+  status: {
+    saved: 'Saved',
+    unsaved: 'Unsaved',
+    unsavedDraft: 'Unsaved - draft kept in browser',
+    terraformImported: 'Imported {{count}} resources',
+  },
 };
 
 export default en;

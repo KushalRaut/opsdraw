@@ -103,6 +103,10 @@ const ja: Messages = {
     keepMine: '自分の変更を保持',
     discardConfirm: '未保存の変更を破棄しますか?',
     noEmbeddedSource: 'この画像には OpsDraw の図が埋め込まれていません。',
+    draftRecover: '{{time}} の未保存の下書きを復元しますか?',
+    draftDiffers: '{{time}} の下書きはディスク上のファイルと異なります。',
+    recover: '復元',
+    discard: '破棄',
   },
   packs: {
     title: 'アイコンパック',
@@ -237,6 +241,8 @@ const ja: Messages = {
   },
   status: {
     saved: '保存しました',
+    unsaved: '未保存',
+    unsavedDraft: '未保存 - 下書きをブラウザーに保持しています',
     terraformImported: '{{count}} 個のリソースをインポートしました',
   },
 };

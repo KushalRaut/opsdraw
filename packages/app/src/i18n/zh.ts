@@ -103,6 +103,10 @@ const zh: Messages = {
     keepMine: '保留我的版本',
     discardConfirm: '放弃未保存的更改？',
     noEmbeddedSource: '此图片中没有嵌入的 OpsDraw 图表。',
+    draftRecover: '恢复 {{time}} 的未保存草稿？',
+    draftDiffers: '{{time}} 的草稿与磁盘上的文件不同。',
+    recover: '恢复',
+    discard: '放弃',
   },
   packs: {
     title: '图标包',
@@ -226,7 +230,12 @@ const zh: Messages = {
     focusStatus: '专注模式：按 Esc 重新显示面板。',
     reset: '重置布局',
   },
-  status: { saved: '已保存', terraformImported: '已导入 {{count}} 个资源' },
+  status: {
+    saved: '已保存',
+    unsaved: '未保存',
+    unsavedDraft: '未保存 - 草稿已保存在浏览器中',
+    terraformImported: '已导入 {{count}} 个资源',
+  },
 };
 
 export default zh;

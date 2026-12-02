@@ -53,12 +53,22 @@ import {
   svgToPngWithSource,
   type OpenedFile,
 } from './file';
+import {
+  UNTITLED_KEY,
+  clearDraft,
+  formatDraftTime,
+  loadDraft,
+  saveDraft,
+  type Draft,
+} from './drafts';
 import { SAMPLE } from './sample';
 
 type Handle = OpenedFile['handle'];
 
 /** Pause in typing before the canvas re-parses the text. */
 const PARSE_DEBOUNCE_MS = 150;
+/** Pause in typing before unsaved work is copied to the browser's storage. */
+const DRAFT_DEBOUNCE_MS = 500;
 
 export function App() {
   const { t, i18n } = useTranslation();
@@ -75,6 +85,16 @@ export function App() {
   const [packsOpen, setPacksOpen] = useState(false);
   const [diskVersion, setDiskVersion] = useState<OpenedFile | null>(null);
   const [status, setStatus] = useState('');
+  /** The document came from, or was saved to, a file; its draft is then kept under that name. */
+  const [named, setNamed] = useState(false);
+  /** Save writes straight back to the file (File System Access API or the desktop app). */
+  const [writable, setWritable] = useState(false);
+  /** Text of the last download (Save without a file to write to), which then counts as saved. */
+  const [downloaded, setDownloaded] = useState<string | null>(null);
+  /** A stored draft the user has yet to recover or discard. */
+  const [recovery, setRecovery] = useState<{ draft: Draft; differs: boolean } | null>(null);
+  /** The unsaved text is safe in the browser's storage. */
+  const [draftKept, setDraftKept] = useState(false);
   const [legend, setLegend] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   /** Center of the visible canvas in diagram coordinates, when the canvas is shown. */
@@ -86,6 +106,19 @@ export function App() {
   const textRef = useRef(text);
   textRef.current = text;
   const dirty = text !== savedText;
+  const draftKey = named ? fileName : UNTITLED_KEY;
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Key of the draft this session wrote, until the text is saved or the document replaced. */
+  const storedDraft = useRef<string | null>(null);
+  /** Bumped when a pending draft write stops mattering, so a late result is ignored. */
+  const draftWrite = useRef(0);
+  /** Bumped when the document is replaced, so a draft offer still being read is dropped. */
+  const offerGeneration = useRef(0);
+  /**
+   * The app's own layout of a file that came without positions. The document counts as changed
+   * (saving writes the positions), but none of it is the user's work, so no draft is kept of it.
+   */
+  const autoLaid = useRef<string | null>(null);
 
   const parseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Typed text the canvas has not caught up with yet. */
@@ -159,18 +192,28 @@ export function App() {
     [applyDiagram],
   );
 
-  /** Loads new content; diagrams without any positions get an automatic layout. */
+  /**
+   * Loads new content; diagrams without any positions get an automatic layout. Resolves to the
+   * text as shown, which then carries the positions. `fromDisk` marks that layout as the app's
+   * own, so no draft is kept of it (see autoLaid).
+   */
   const loadText = useCallback(
-    async (next: string, opts: { fit?: boolean } = {}) => {
+    async (next: string, opts: { fit?: boolean; fromDisk?: boolean } = {}): Promise<string> => {
       const result = parseMermaid(next);
+      autoLaid.current = null;
       setText(next);
+      let shown = next;
       const unplaced =
         result.diagram.nodes.length > 0 && !Object.keys(result.diagram.layout).length;
       if (result.kind === 'architecture' && result.errors.length === 0 && unplaced) {
-        applyDiagram(await layoutDiagram(result.diagram));
+        const laid = await layoutDiagram(result.diagram);
+        shown = serializeArchitecture(laid);
+        if (opts.fromDisk) autoLaid.current = shown;
+        applyDiagram(laid);
       }
       setSelection(null);
       if (opts.fit !== false) setFitKey((k) => k + 1);
+      return shown;
     },
     [applyDiagram, setText],
   );
@@ -198,6 +241,33 @@ export function App() {
     return () => removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  // Unsaved work is copied to the browser's storage shortly after each change; the copy goes once
+  // the text is saved, opened or reloaded from disk. A crash then loses half a second at most.
+  useEffect(() => {
+    clearTimeout(draftTimer.current);
+    const stored = storedDraft.current;
+    if (text === savedText || text === autoLaid.current) {
+      draftWrite.current++;
+      storedDraft.current = null;
+      if (stored !== null) void clearDraft(stored);
+      setDraftKept(false);
+      return;
+    }
+    // Saved under a new name while an edit landed: the draft moves to the new key.
+    if (stored !== null && stored !== draftKey) {
+      storedDraft.current = null;
+      void clearDraft(stored);
+    }
+    draftTimer.current = setTimeout(() => {
+      const write = ++draftWrite.current;
+      storedDraft.current = draftKey;
+      void saveDraft({ key: draftKey, text, savedText, fileName, at: Date.now() }).then((ok) => {
+        if (write === draftWrite.current) setDraftKept(ok);
+      });
+    }, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(draftTimer.current);
+  }, [text, savedText, draftKey, fileName]);
+
   // Follow edits made to the open file by other tools (an editor, git, the MCP server).
   useEffect(() => {
     const timer = setInterval(async () => {
@@ -209,7 +279,7 @@ export function App() {
         if (changed.text === textRef.current) return;
         if (textRef.current === savedTextRef.current) {
           setSavedText(changed.text);
-          await loadText(changed.text, { fit: false });
+          await loadText(changed.text, { fit: false, fromDisk: true });
         } else {
           setDiskVersion(changed);
         }
@@ -221,6 +291,51 @@ export function App() {
   }, [loadText]);
   const savedTextRef = useRef(savedText);
   savedTextRef.current = savedText;
+
+  /**
+   * Forgets the draft this session kept of a document whose unsaved changes the user chose to
+   * discard. A draft from an earlier session that was offered and left alone stays for next time.
+   */
+  const dropDraft = useCallback(async () => {
+    clearTimeout(draftTimer.current);
+    draftWrite.current++;
+    const stored = storedDraft.current;
+    storedDraft.current = null;
+    setDraftKept(false);
+    if (stored !== null) await clearDraft(stored);
+  }, []);
+
+  /** Withdraws the draft offer, because the document it was made for is being replaced. */
+  const forgetOffer = useCallback(() => {
+    offerGeneration.current++;
+    setRecovery(null);
+  }, []);
+
+  /**
+   * Offers a stored draft back when it holds work the document does not: neither the text as
+   * shown nor, for a file, its contents (an auto layout may have added positions to those).
+   */
+  const offerDraft = useCallback(async (key: string, shown: string, onDisk?: string) => {
+    const generation = ++offerGeneration.current;
+    const draft = await loadDraft(key);
+    // The document was replaced while the draft was being read; the offer is moot.
+    if (generation !== offerGeneration.current) return;
+    if (!draft || draft.text === shown || draft.text === onDisk) return;
+    setRecovery({ draft, differs: onDisk !== undefined && draft.savedText !== onDisk });
+  }, []);
+
+  // Started without a file: the untitled document may hold unsaved work from last time. Offered
+  // once, as the desktop effect below runs again whenever the language changes.
+  const untitledOffered = useRef(false);
+  const offerUntitledDraft = useCallback(() => {
+    if (untitledOffered.current) return;
+    untitledOffered.current = true;
+    void offerDraft(UNTITLED_KEY, SAMPLE);
+  }, [offerDraft]);
+
+  useEffect(() => {
+    if (!isDesktop) offerUntitledDraft();
+  }, [offerUntitledDraft]);
 
   const confirmDiscard = () => !dirty || confirm(t('file.discardConfirm'));
 
@@ -241,14 +356,20 @@ export function App() {
   /** Makes an opened file the document: title, dirty tracking and the on-disk poll follow it. */
   const showOpened = useCallback(
     async (f: OpenedFile) => {
+      forgetOffer();
+      // Unsaved changes are being replaced (the user confirmed), so their draft goes too.
+      await dropDraft();
       handle.current = f.handle;
       lastModified.current = f.lastModified;
       setFileName(f.name);
+      setNamed(true);
+      setWritable(f.handle !== undefined);
       setSavedText(f.text);
       undo.current = [];
-      await loadText(f.text);
+      const shown = await loadText(f.text, { fromDisk: true });
+      void offerDraft(f.name, shown, f.text);
     },
-    [loadText],
+    [dropDraft, forgetOffer, loadText, offerDraft],
   );
 
   // Desktop: open the file the app was launched with, and files opened while it runs (macOS).
@@ -257,7 +378,13 @@ export function App() {
     if (!isDesktop) return;
     const openPath = async (paths: string[], running: boolean) => {
       const [path] = paths;
-      if (!path) return;
+      if (!path) {
+        if (!running) offerUntitledDraft();
+        return;
+      }
+      // A file is the document now, so the untitled draft is not offered over it, even when this
+      // effect runs again (language change, StrictMode) and launch_files comes back empty.
+      untitledOffered.current = true;
       // Only a file opened while running can replace unsaved work; at launch there is none yet.
       const dirty = running && textRef.current !== savedTextRef.current;
       if (dirty && !confirm(t('file.discardConfirm'))) return;
@@ -278,29 +405,54 @@ export function App() {
     const stop = onDesktopOpenFiles((paths) => void openPath(paths, true));
     void desktopLaunchFiles().then((paths) => openPath(paths, false));
     return stop;
-  }, [showOpened, t]);
+  }, [offerUntitledDraft, showOpened, t]);
 
   async function doSave(as = false) {
     flushParse();
     const current = textRef.current;
     const res = await saveFile(current, fileName, as ? undefined : handle.current);
     if (!res) return;
+    // The document gets a file of its own: a draft offered for the previous one no longer fits.
+    if (res.handle && !named) forgetOffer();
     handle.current = res.handle;
     lastModified.current = res.lastModified;
     setFileName(res.name);
+    if (res.handle) setNamed(true);
+    setWritable(res.handle !== undefined);
     setSavedText(current);
-    setStatus(t('status.saved'));
+    setDownloaded(res.handle ? null : current);
   }
 
   function doNew() {
     if (!confirmDiscard()) return;
+    forgetOffer();
+    void dropDraft();
     const blank = serializeArchitecture(emptyDiagram());
     handle.current = undefined;
     setFileName(t('file.untitled'));
+    setNamed(false);
+    setWritable(false);
     setSavedText(blank);
     undo.current = [];
     setText(blank);
     setSelection(null);
+  }
+
+  function recoverDraft() {
+    if (!recovery) return;
+    const { draft } = recovery;
+    setRecovery(null);
+    // Dirty on purpose: savedText still says what is on disk, so Save knows there is work to do.
+    undo.current.push(textRef.current);
+    redo.current = [];
+    void loadText(draft.text);
+  }
+
+  function discardDraft() {
+    if (!recovery) return;
+    setRecovery(null);
+    // Typing since the offer stored a fresh draft under the same key; that one stays.
+    if (storedDraft.current !== recovery.draft.key) void clearDraft(recovery.draft.key);
   }
 
   async function doImportIac() {
@@ -620,6 +772,12 @@ export function App() {
     return () => removeEventListener('keydown', onKey);
   });
 
+  // Where the document stands: in its file (or the last download), unsaved but safe in the
+  // browser, or just unsaved.
+  let saveState = '';
+  if (dirty) saveState = t(draftKept ? 'status.unsavedDraft' : 'status.unsaved');
+  else if (writable || savedText === downloaded) saveState = t('status.saved');
+
   return (
     // Direction and language live on the app root, not <html>, so the editor can be embedded.
     <div className="app" dir={isRtlLanguage(i18n.language) ? 'rtl' : 'ltr'} lang={i18n.language}>
@@ -638,14 +796,32 @@ export function App() {
         onCommands={() => setCommandsOpen(true)}
       />
 
-      {diskVersion && (
+      {recovery && (
         <div className="banner">
-          <span>{t('file.changedOnDisk')}</span>
+          {/* An alert, so it is read out when it appears: it guards against losing work. */}
+          <span role="alert">
+            {t(recovery.differs ? 'file.draftDiffers' : 'file.draftRecover', {
+              time: formatDraftTime(recovery.draft.at, i18n.language),
+            })}
+          </span>
+          <button className="primary sm" onClick={recoverDraft}>
+            {t('file.recover')}
+          </button>
+          <button className="sm" onClick={discardDraft}>
+            {t('file.discard')}
+          </button>
+        </div>
+      )}
+
+      {/* One banner at a time: the disk notice waits until the draft question is answered. */}
+      {diskVersion && !recovery && (
+        <div className="banner">
+          <span role="alert">{t('file.changedOnDisk')}</span>
           <button
             className="primary sm"
             onClick={() => {
               setSavedText(diskVersion.text);
-              void loadText(diskVersion.text, { fit: false });
+              void loadText(diskVersion.text, { fit: false, fromDisk: true });
               setDiskVersion(null);
             }}
           >
@@ -717,7 +893,7 @@ export function App() {
         <ViewCenter target={viewCenter} />
       </ReactFlowProvider>
       <footer className="statusbar">
-        <span role="status">{status}</span>
+        <span role="status">{[saveState, status].filter(Boolean).join(' · ')}</span>
         <span className="muted small" dir="auto">
           Apache-2.0 · Vendor names and icons belong to their owners; OpsDraw is not affiliated with
           them.

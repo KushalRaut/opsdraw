@@ -105,6 +105,10 @@ const de: Messages = {
     keepMine: 'Meine behalten',
     discardConfirm: 'Ungespeicherte Änderungen verwerfen?',
     noEmbeddedSource: 'Dieses Bild enthält kein eingebettetes OpsDraw-Diagramm.',
+    draftRecover: 'Ungespeicherten Entwurf von {{time}} wiederherstellen?',
+    draftDiffers: 'Der Entwurf von {{time}} unterscheidet sich von der Datei auf der Festplatte.',
+    recover: 'Wiederherstellen',
+    discard: 'Verwerfen',
   },
   packs: {
     title: 'Icon-Pakete',
@@ -237,7 +241,12 @@ const de: Messages = {
     focusStatus: 'Fokusmodus: Esc blendet die Bereiche wieder ein.',
     reset: 'Layout zurücksetzen',
   },
-  status: { saved: 'Gespeichert', terraformImported: '{{count}} Ressourcen importiert' },
+  status: {
+    saved: 'Gespeichert',
+    unsaved: 'Nicht gespeichert',
+    unsavedDraft: 'Nicht gespeichert - Entwurf im Browser gesichert',
+    terraformImported: '{{count}} Ressourcen importiert',
+  },
 };
 
 export default de;

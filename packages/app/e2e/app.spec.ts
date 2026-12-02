@@ -40,6 +40,36 @@ async function selectNode(page: Page, label: string) {
   await expect(node).toHaveClass(/selected/);
 }
 
+/**
+ * Reads a stored draft straight from the browser's database, which tells "nothing stored" apart
+ * from "not offered yet". The app creates the database on load, so by the time a test runs it
+ * exists (opening a database that does not exist would create it empty, without the store).
+ */
+function readDraft(page: Page, key: string) {
+  return page.evaluate(
+    (key) =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('opsdraw/drafts');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('drafts')) {
+            db.close();
+            resolve(undefined);
+            return;
+          }
+          const get = db.transaction('drafts').objectStore('drafts').get(key);
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            db.close();
+            resolve(get.result);
+          };
+        };
+      }),
+    key,
+  );
+}
+
 test.beforeEach(async ({ page }) => {
   // Start in English unless a test switched language (survives reloads within a test).
   await page.addInitScript(() => {
@@ -1441,5 +1471,94 @@ test.describe('resizable panels', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       1000,
     );
+  });
+});
+
+test.describe('drafts', () => {
+  test('unsaved work survives a reload and can be recovered', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.cm-content')).toContainText('%% @pos api');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    // The draft is written shortly after typing stops, and the status bar says so.
+    const statusbar = page.locator('.statusbar');
+    await expect(statusbar).toContainText('Unsaved - draft kept in browser');
+
+    // The tab goes away (crash, accidental reload) and comes back showing the sample...
+    await page.reload();
+    await expect(page.locator('.react-flow__node')).toHaveCount(9);
+    const banner = page.locator('.banner', { hasText: 'Recover unsaved draft' });
+    await expect(banner).toContainText(/from \d{1,2}:\d{2}/);
+    // ...and offers the draft back, still unsaved.
+    await banner.getByRole('button', { name: 'Recover' }).click();
+    await expect(banner).toBeHidden();
+    await expect(page.locator('.cm-content')).toContainText('service db(database)[Orders DB]');
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(page).toHaveTitle(/^• /);
+    await expect(statusbar).toContainText('Unsaved - draft kept in browser');
+  });
+
+  test('Discard forgets the draft', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.statusbar')).toContainText('draft kept in browser');
+
+    await page.reload();
+    const banner = page.locator('.banner', { hasText: 'Recover unsaved draft' });
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button', { name: 'Discard' }).click();
+    await expect(banner).toBeHidden();
+    await expect(canvasNode(page, 'Load balancer')).toBeVisible();
+    await expect(page.locator('.statusbar')).not.toContainText('Unsaved');
+    // Gone from storage, not just from the screen.
+    await expect.poll(() => readDraft(page, 'untitled')).toBeUndefined();
+
+    // Nothing left to offer next time: by the time the sample has been laid out (longer than
+    // reading the store takes) no banner has appeared.
+    await page.reload();
+    await expect(page.locator('.cm-content')).toContainText('%% @pos api');
+    await expect(page.locator('.banner')).toHaveCount(0);
+  });
+
+  test('opening a file withdraws the offer; the layout a file gets is not kept as a draft', async ({
+    page,
+  }) => {
+    // The <input type=file> path, so Playwright can choose the file.
+    await page.addInitScript(() => {
+      delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    });
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.statusbar')).toContainText('draft kept in browser');
+    await page.reload();
+    const banner = page.locator('.banner', { hasText: 'Recover unsaved draft' });
+    await expect(banner).toBeVisible();
+
+    // Opening a file replaces the document, so the offer goes; the untitled draft itself stays.
+    const chooser = page.waitForEvent('filechooser');
+    await menuAction(page, 'File', 'Open…');
+    await (
+      await chooser
+    ).setFiles({ name: 'plain.mmd', mimeType: 'text/plain', buffer: Buffer.from(SIMPLE) });
+    await expect(page.locator('.file-name')).toContainText('plain.mmd');
+    await expect(banner).toBeHidden();
+    await expect(page.locator('.cm-content')).toContainText('%% @pos web');
+    // The layout makes the document unsaved (saving writes the positions), but none of it is the
+    // user's work, so no draft is written for it...
+    await expect(page).toHaveTitle(/^• plain\.mmd/);
+    await expect(page.locator('.statusbar')).toContainText('Unsaved');
+    await page.waitForTimeout(800);
+    await expect(page.locator('.statusbar')).not.toContainText('draft kept');
+    expect(await readDraft(page, 'plain.mmd')).toBeUndefined();
+    expect(await readDraft(page, 'untitled')).toMatchObject({ key: 'untitled' });
+
+    // ...until the user changes something.
+    await setEditorText(page, SIMPLE.replace('[Web]', '[Web app]'));
+    await expect(page.locator('.statusbar')).toContainText('draft kept in browser');
+    expect(await readDraft(page, 'plain.mmd')).toMatchObject({
+      key: 'plain.mmd',
+      fileName: 'plain.mmd',
+      text: expect.stringContaining('[Web app]'),
+    });
   });
 });
