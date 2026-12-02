@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="987" height="922" viewBox="0 0 987 922" role="img" aria-labelledby="opsdraw-title opsdraw-desc">
+<title id="opsdraw-title">AWS three-tier web application</title>
+<desc id="opsdraw-desc">9 services, 4 groups, 11 connections</desc>
+<metadata id="opsdraw-source" data-format="mermaid">---
+title: AWS three-tier web application
+---
+architecture-beta
+  %% Hand-written example: a classic three-tier deployment on AWS, drawn with vendor-neutral icons.
+
+  group cloud(cloud)[AWS cloud]
+  group vpc(lucide:network)[VPC] in cloud
+  group public(lucide:network)[Public] in vpc
+  group private(lucide:network)[Private] in vpc
+
+  service internet(internet)[Internet]
+  service ci(lucide:git-branch)[CI/CD]
+  service alb(lucide:split)[Application load balancer] in public
+  service app1(server)[App server 1] in private
+  service app2(server)[App server 2] in private
+  service db(database)[PostgreSQL] in private
+  service cache(lucide:zap)[Redis cache] in private
+  service s3(lucide:archive)[Object store] in cloud
+  service monitoring(lucide:activity)[Monitoring] in cloud
+
+  internet:R -[HTTPS]-&gt; L:alb
+  alb:B -[HTTP]-&gt; L:app1
+  alb:R -[HTTP]-&gt; L:app2
+  app1:R -[SQL]-&gt; L:db
+  app2:B -[SQL]-&gt; T:db
+  app1:T -[cache]-&gt; B:cache
+  app2:R -[cache]-&gt; L:cache
+  app1:B -[objects]-&gt; L:s3
+  app2:T -[objects]-&gt; T:s3
+  alb:T -[metrics]-&gt; L:monitoring
+  ci:R -[artifacts]-&gt; B:s3
+
+  %% @layout opsdraw canvas positions (Mermaid ignores these lines)
+  %% @pos cloud 185 12 766 496
+  %% @pos vpc 29 44 592 417
+  %% @pos public 29 52 144 192
+  %% @pos private 223 51 340 342
+  %% @pos internet 12 158
+  %% @pos ci 12 446
+  %% @pos alb 24 50
+  %% @pos app1 24 219
+  %% @pos app2 24 51
+  %% @pos db 220 219
+  %% @pos cache 220 51
+  %% @pos s3 646 374
+  %% @pos monitoring 646 40
+  %% @style cloud stroke=orange
+  %% @style private fill=blue stroke=blue
+  %% @style public fill=green stroke=green
+  %% @route alb app1 315,276 412,276 412,370
+  %% @route alb monitoring 315,148 412,148 412,96
+  %% @route app1 cache 509,286 705,286
+  %% @route app1 s3 509,430
+  %% @route app2 db 509,266 567,266 567,306 705,306
+  %% @route app2 s3 509,145 818,145 818,300 879,300
+  %% @route ci s3 879,490
+</metadata>
+<style>svg{--bg:#ffffff;--text:#1c2330;--muted:#667085;--node:#ffffff;--border:#c9ced6;--group-bg:rgba(37,99,235,0.05);--group-border:#93a8d6;--edge:#5b6472;--label-bg:#ffffff;}.bg{fill:var(--bg)}.node{fill:var(--node);stroke:var(--border)}.group{fill:var(--group-bg);stroke:var(--group-border);stroke-dasharray:6 4}.junction{fill:var(--muted)}.edge{fill:none;stroke:var(--edge);stroke-width:1.5}.arrow{fill:var(--edge)}.icon{color:var(--text)}.label,.group-label,.edge-label,.legend-label,.legend-title{fill:var(--text);font-family:system-ui,-apple-system,'Segoe UI','Noto Sans','Noto Sans Hebrew','Noto Sans Arabic',sans-serif}.label,.legend-label{font-size:11px}.group-label,.legend-title{font-size:12px;font-weight:600}.edge-label{font-size:10px}.edge-label-bg{fill:var(--label-bg)}.legend{fill:var(--bg);stroke:var(--border)}</style>
+<defs><marker id="opsdraw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs>
+<rect class="bg" width="100%" height="100%"/>
+<g transform="translate(12 12)">
+<g data-id="cloud"><rect class="group" x="185" y="12" width="766" height="496" rx="12" style="stroke:#ea580c"/>
+<g class="icon" transform="translate(195 21) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></g>
+<text x="217" y="33" class="group-label" text-anchor="start">AWS cloud</text>
+</g>
+<g data-id="vpc"><rect class="group" x="214" y="56" width="592" height="417" rx="12"/>
+<g class="icon" transform="translate(224 65) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="246" y="77" class="group-label" text-anchor="start">VPC</text>
+</g>
+<g data-id="public"><rect class="group" x="243" y="108" width="144" height="192" rx="12" style="fill:rgba(22,163,74,0.10);stroke:#16a34a"/>
+<g class="icon" transform="translate(253 117) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="275" y="129" class="group-label" text-anchor="start">Public</text>
+</g>
+<g data-id="private"><rect class="group" x="437" y="107" width="340" height="342" rx="12" style="fill:rgba(37,99,235,0.10);stroke:#2563eb"/>
+<g class="icon" transform="translate(447 116) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="469" y="128" class="group-label" text-anchor="start">Private</text>
+</g>
+<path class="edge" d="M108 202 L124 202 L187.5 202 L187.5 202 L251 202 L267 202" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="135.8" y="194" width="40" height="16" rx="3"/>
+<text x="155.8" y="205.5" class="edge-label" text-anchor="middle">HTTPS</text>
+<path class="edge" d="M315 246 L315 276 L412 276 L412 370 L461 370" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="346.5" y="268" width="34" height="16" rx="3"/>
+<text x="363.5" y="279.5" class="edge-label" text-anchor="middle">HTTP</text>
+<path class="edge" d="M363 202 L379 202 L412 202 L412 202 L445 202 L461 202" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="378.5" y="194" width="34" height="16" rx="3"/>
+<text x="395.5" y="205.5" class="edge-label" text-anchor="middle">HTTP</text>
+<path class="edge" d="M557 370 L573 370 L607 370 L607 370 L641 370 L657 370" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="576" y="362" width="28" height="16" rx="3"/>
+<text x="590" y="373.5" class="edge-label" text-anchor="middle">SQL</text>
+<path class="edge" d="M509 246 L509 266 L567 266 L567 306 L705 306 L705 326" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="622" y="298" width="28" height="16" rx="3"/>
+<text x="636" y="309.5" class="edge-label" text-anchor="middle">SQL</text>
+<path class="edge" d="M509 326 L509 286 L562 286 A5 5 0 0 1 572 286 L705 286 L705 246" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="587" y="278" width="40" height="16" rx="3"/>
+<text x="607" y="289.5" class="edge-label" text-anchor="middle">cache</text>
+<path class="edge" d="M557 202 L573 202 L607 202 L607 202 L641 202 L657 202" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="570" y="194" width="40" height="16" rx="3"/>
+<text x="590" y="205.5" class="edge-label" text-anchor="middle">cache</text>
+<path class="edge" d="M509 414 L509 430 L831 430" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="644" y="422" width="52" height="16" rx="3"/>
+<text x="670" y="433.5" class="edge-label" text-anchor="middle">objects</text>
+<path class="edge" d="M509 158 L509 145 L818 145 L818 300 L879 300 L879 386" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="637.5" y="137" width="52" height="16" rx="3"/>
+<text x="663.5" y="148.5" class="edge-label" text-anchor="middle">objects</text>
+<path class="edge" d="M315 158 L315 148 L412 148 L412 96 L831 96" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="595.5" y="88" width="52" height="16" rx="3"/>
+<text x="621.5" y="99.5" class="edge-label" text-anchor="middle">metrics</text>
+<path class="edge" d="M108 490 L879 490 L879 474" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="461.5" y="482" width="64" height="16" rx="3"/>
+<text x="493.5" y="493.5" class="edge-label" text-anchor="middle">artifacts</text>
+<g data-id="internet"><rect class="node" x="12" y="158" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(40 166) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"/></g></g>
+<text x="60" y="220" class="label" text-anchor="middle">Internet</text>
+</g>
+<g data-id="ci"><rect class="node" x="12" y="446" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(40 454) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></g></g>
+<text x="60" y="508" class="label" text-anchor="middle">CI/CD</text>
+</g>
+<g data-id="alb"><rect class="node" x="267" y="158" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(295 166) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></g>
+<text x="315" y="220" class="label" text-anchor="middle">Application load</text>
+<text x="315" y="233" class="label" text-anchor="middle">balancer</text>
+</g>
+<g data-id="app1"><rect class="node" x="461" y="326" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(489 334) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="509" y="388" class="label" text-anchor="middle">App server 1</text>
+</g>
+<g data-id="app2"><rect class="node" x="461" y="158" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(489 166) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="509" y="220" class="label" text-anchor="middle">App server 2</text>
+</g>
+<g data-id="db"><rect class="node" x="657" y="326" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(685 334) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></g></g>
+<text x="705" y="388" class="label" text-anchor="middle">PostgreSQL</text>
+</g>
+<g data-id="cache"><rect class="node" x="657" y="158" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(685 166) scale(1.6667)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></g>
+<text x="705" y="220" class="label" text-anchor="middle">Redis cache</text>
+</g>
+<g data-id="s3"><rect class="node" x="831" y="386" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(859 394) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8m-10 4h4"/></g></g>
+<text x="879" y="448" class="label" text-anchor="middle">Object store</text>
+</g>
+<g data-id="monitoring"><rect class="node" x="831" y="52" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(859 60) scale(1.6667)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></g>
+<text x="879" y="114" class="label" text-anchor="middle">Monitoring</text>
+</g>
+<g class="legend-box"><rect class="legend" x="12" y="562" width="206" height="324" rx="8"/>
+<text x="22" y="584" class="legend-title" text-anchor="start">Legend</text>
+<g class="icon" transform="translate(22 594) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></g>
+<text x="46" y="606" class="legend-label" text-anchor="start">AWS cloud</text>
+<g class="icon" transform="translate(22 616) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="46" y="628" class="legend-label" text-anchor="start">Network</text>
+<g class="icon" transform="translate(22 638) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"/></g></g>
+<text x="46" y="650" class="legend-label" text-anchor="start">Internet</text>
+<g class="icon" transform="translate(22 660) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></g></g>
+<text x="46" y="672" class="legend-label" text-anchor="start">CI/CD</text>
+<g class="icon" transform="translate(22 682) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></g>
+<text x="46" y="694" class="legend-label" text-anchor="start">Application load balancer</text>
+<g class="icon" transform="translate(22 704) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="46" y="716" class="legend-label" text-anchor="start">Server</text>
+<g class="icon" transform="translate(22 726) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></g></g>
+<text x="46" y="738" class="legend-label" text-anchor="start">PostgreSQL</text>
+<g class="icon" transform="translate(22 748) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></g>
+<text x="46" y="760" class="legend-label" text-anchor="start">Redis cache</text>
+<g class="icon" transform="translate(22 770) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8m-10 4h4"/></g></g>
+<text x="46" y="782" class="legend-label" text-anchor="start">Object store</text>
+<g class="icon" transform="translate(22 792) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></g>
+<text x="46" y="804" class="legend-label" text-anchor="start">Monitoring</text>
+<rect class="node" x="22" y="816" width="16" height="12" rx="3" style="stroke:#ea580c"/>
+<text x="46" y="826" class="legend-label" text-anchor="start">AWS cloud</text>
+<rect class="node" x="22" y="838" width="16" height="12" rx="3" style="stroke:#16a34a"/>
+<rect x="22" y="838" width="16" height="12" rx="3" style="fill:rgba(22,163,74,0.10)"/>
+<text x="46" y="848" class="legend-label" text-anchor="start">Public</text>
+<rect class="node" x="22" y="860" width="16" height="12" rx="3" style="stroke:#2563eb"/>
+<rect x="22" y="860" width="16" height="12" rx="3" style="fill:rgba(37,99,235,0.10)"/>
+<text x="46" y="870" class="legend-label" text-anchor="start">Private</text>
+</g>
+</g></svg>

@@ -1,0 +1,57 @@
+---
+title: AWS three-tier web application
+---
+architecture-beta
+  %% Hand-written example: a classic three-tier deployment on AWS, drawn with vendor-neutral icons.
+
+  group cloud(cloud)[AWS cloud]
+  group vpc(lucide:network)[VPC] in cloud
+  group public(lucide:network)[Public] in vpc
+  group private(lucide:network)[Private] in vpc
+
+  service internet(internet)[Internet]
+  service ci(lucide:git-branch)[CI/CD]
+  service alb(lucide:split)[Application load balancer] in public
+  service app1(server)[App server 1] in private
+  service app2(server)[App server 2] in private
+  service db(database)[PostgreSQL] in private
+  service cache(lucide:zap)[Redis cache] in private
+  service s3(lucide:archive)[Object store] in cloud
+  service monitoring(lucide:activity)[Monitoring] in cloud
+
+  internet:R -[HTTPS]-> L:alb
+  alb:B -[HTTP]-> L:app1
+  alb:R -[HTTP]-> L:app2
+  app1:R -[SQL]-> L:db
+  app2:B -[SQL]-> T:db
+  app1:T -[cache]-> B:cache
+  app2:R -[cache]-> L:cache
+  app1:B -[objects]-> L:s3
+  app2:T -[objects]-> T:s3
+  alb:T -[metrics]-> L:monitoring
+  ci:R -[artifacts]-> B:s3
+
+  %% @layout opsdraw canvas positions (Mermaid ignores these lines)
+  %% @pos cloud 185 12 766 496
+  %% @pos vpc 29 44 592 417
+  %% @pos public 29 52 144 192
+  %% @pos private 223 51 340 342
+  %% @pos internet 12 158
+  %% @pos ci 12 446
+  %% @pos alb 24 50
+  %% @pos app1 24 219
+  %% @pos app2 24 51
+  %% @pos db 220 219
+  %% @pos cache 220 51
+  %% @pos s3 646 374
+  %% @pos monitoring 646 40
+  %% @style cloud stroke=orange
+  %% @style private fill=blue stroke=blue
+  %% @style public fill=green stroke=green
+  %% @route alb app1 315,276 412,276 412,370
+  %% @route alb monitoring 315,148 412,148 412,96
+  %% @route app1 cache 509,286 705,286
+  %% @route app1 s3 509,430
+  %% @route app2 db 509,266 567,266 567,306 705,306
+  %% @route app2 s3 509,145 818,145 818,300 879,300
+  %% @route ci s3 879,490

@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1131" height="832" viewBox="0 0 1131 832" role="img" aria-labelledby="opsdraw-title opsdraw-desc">
+<title id="opsdraw-title">Proxmox homelab</title>
+<desc id="opsdraw-desc">9 services, 5 groups, 8 connections</desc>
+<metadata id="opsdraw-source" data-format="mermaid">---
+title: Proxmox homelab
+---
+architecture-beta
+  %% Hand-written example: an on-prem homelab, a three-node Proxmox cluster behind a firewall.
+
+  group homelab(lucide:house)[Homelab]
+  group pve(lucide:boxes)[Proxmox cluster] in homelab
+  group pve1(server)[pve1] in pve
+  group pve2(server)[pve2] in pve
+  group pve3(server)[pve3] in pve
+
+  service internet(internet)[Internet]
+  service router(lucide:brick-wall)[Firewall / router] in homelab
+  service proxy(lucide:door-open)[Reverse proxy LXC] in pve1
+  service dns(lucide:waypoints)[DNS LXC] in pve1
+  service ha(lucide:lightbulb)[Home automation VM] in pve2
+  service media(lucide:clapperboard)[Media server VM] in pve2
+  service nas(lucide:server-nas)[NAS VM] in pve3
+  service pool(disk)[ZFS pool] in pve3
+  service backup(lucide:database-backup)[Backup server VM] in pve3
+
+  internet:R -[WAN]-&gt; L:router
+  router:B -[HTTPS]-&gt; L:proxy
+  router:R -[DNS]-&gt; L:dns
+  proxy:T -[HTTP]-&gt; L:ha
+  proxy:R -[HTTP]-&gt; L:media
+  media:R -[NFS]-&gt; L:nas
+  nas:R -[ZFS]-&gt; B:pool
+  backup:R -[backups]-&gt; L:pool
+
+  %% @layout opsdraw canvas positions (Mermaid ignores these lines)
+  %% @pos homelab 185 12 910 388
+  %% @pos pve 145 40 741 324
+  %% @pos pve1 29 40 144 260
+  %% @pos pve2 203 40 144 260
+  %% @pos pve3 377 40 340 260
+  %% @pos internet 12 132
+  %% @pos router 24 120
+  %% @pos proxy 24 148
+  %% @pos dns 24 40
+  %% @pos ha 24 40
+  %% @pos media 24 148
+  %% @pos nas 24 148
+  %% @pos pool 220 40
+  %% @pos backup 24 40
+  %% @style homelab stroke=gray
+  %% @style pve fill=orange stroke=orange
+  %% @style router fill=red stroke=red
+  %% @route nas pool 975,284
+  %% @route proxy ha 431,230 518,230 518,176
+  %% @route router proxy 257,284
+</metadata>
+<style>svg{--bg:#ffffff;--text:#1c2330;--muted:#667085;--node:#ffffff;--border:#c9ced6;--group-bg:rgba(37,99,235,0.05);--group-border:#93a8d6;--edge:#5b6472;--label-bg:#ffffff;}.bg{fill:var(--bg)}.node{fill:var(--node);stroke:var(--border)}.group{fill:var(--group-bg);stroke:var(--group-border);stroke-dasharray:6 4}.junction{fill:var(--muted)}.edge{fill:none;stroke:var(--edge);stroke-width:1.5}.arrow{fill:var(--edge)}.icon{color:var(--text)}.label,.group-label,.edge-label,.legend-label,.legend-title{fill:var(--text);font-family:system-ui,-apple-system,'Segoe UI','Noto Sans','Noto Sans Hebrew','Noto Sans Arabic',sans-serif}.label,.legend-label{font-size:11px}.group-label,.legend-title{font-size:12px;font-weight:600}.edge-label{font-size:10px}.edge-label-bg{fill:var(--label-bg)}.legend{fill:var(--bg);stroke:var(--border)}</style>
+<defs><marker id="opsdraw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs>
+<rect class="bg" width="100%" height="100%"/>
+<g transform="translate(12 12)">
+<g data-id="homelab"><rect class="group" x="185" y="12" width="910" height="388" rx="12" style="stroke:#64748b"/>
+<g class="icon" transform="translate(195 21) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g></g>
+<text x="217" y="33" class="group-label" text-anchor="start">Homelab</text>
+</g>
+<g data-id="pve"><rect class="group" x="330" y="52" width="741" height="324" rx="12" style="fill:rgba(234,88,12,0.10);stroke:#ea580c"/>
+<g class="icon" transform="translate(340 61) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3zM7 16.5l-4.74-2.85M7 16.5l5-3m-5 3v5.17m5-8.17V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5zm5 3l-5-3m5 3l4.74-2.85M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3l5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0zM12 8L7.26 5.15M12 8l4.74-2.85M12 13.5V8"/></g></g>
+<text x="362" y="73" class="group-label" text-anchor="start">Proxmox cluster</text>
+</g>
+<g data-id="pve1"><rect class="group" x="359" y="92" width="144" height="260" rx="12"/>
+<g class="icon" transform="translate(369 101) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="391" y="113" class="group-label" text-anchor="start">pve1</text>
+</g>
+<g data-id="pve2"><rect class="group" x="533" y="92" width="144" height="260" rx="12"/>
+<g class="icon" transform="translate(543 101) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="565" y="113" class="group-label" text-anchor="start">pve2</text>
+</g>
+<g data-id="pve3"><rect class="group" x="707" y="92" width="340" height="260" rx="12"/>
+<g class="icon" transform="translate(717 101) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="739" y="113" class="group-label" text-anchor="start">pve3</text>
+</g>
+<path class="edge" d="M108 176 L124 176 L158.5 176 L158.5 176 L193 176 L209 176" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="127.3" y="168" width="28" height="16" rx="3"/>
+<text x="141.3" y="179.5" class="edge-label" text-anchor="middle">WAN</text>
+<path class="edge" d="M257 220 L257 284 L383 284" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="300" y="276" width="40" height="16" rx="3"/>
+<text x="320" y="287.5" class="edge-label" text-anchor="middle">HTTPS</text>
+<path class="edge" d="M305 176 L321 176 L344 176 L344 176 L367 176 L383 176" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="318.5" y="168" width="28" height="16" rx="3"/>
+<text x="332.5" y="179.5" class="edge-label" text-anchor="middle">DNS</text>
+<path class="edge" d="M431 240 L431 230 L518 230 L518 176 L557 176" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="457.5" y="222" width="34" height="16" rx="3"/>
+<text x="474.5" y="233.5" class="edge-label" text-anchor="middle">HTTP</text>
+<path class="edge" d="M479 284 L495 284 L518 284 L518 284 L541 284 L557 284" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="489.5" y="276" width="34" height="16" rx="3"/>
+<text x="506.5" y="287.5" class="edge-label" text-anchor="middle">HTTP</text>
+<path class="edge" d="M653 284 L669 284 L692 284 L692 284 L715 284 L731 284" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="666.5" y="276" width="28" height="16" rx="3"/>
+<text x="680.5" y="287.5" class="edge-label" text-anchor="middle">NFS</text>
+<path class="edge" d="M827 284 L975 284 L975 220" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="887" y="276" width="28" height="16" rx="3"/>
+<text x="901" y="287.5" class="edge-label" text-anchor="middle">ZFS</text>
+<path class="edge" d="M827 176 L843 176 L877 176 L877 176 L911 176 L927 176" marker-end="url(#opsdraw-arrow)"/>
+<rect class="edge-label-bg" x="834" y="168" width="52" height="16" rx="3"/>
+<text x="860" y="179.5" class="edge-label" text-anchor="middle">backups</text>
+<g data-id="internet"><rect class="node" x="12" y="132" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(40 140) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"/></g></g>
+<text x="60" y="194" class="label" text-anchor="middle">Internet</text>
+</g>
+<g data-id="router"><rect class="node" x="209" y="132" width="96" height="88" rx="10" style="stroke:#dc2626"/>
+<rect x="209" y="132" width="96" height="88" rx="10" style="fill:rgba(220,38,38,0.10)"/>
+<g class="icon" transform="translate(237 140) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6m4 0v6m0-18v6M3 15h18M3 9h18M8 15v6M8 3v6"/></g></g>
+<text x="257" y="194" class="label" text-anchor="middle">Firewall /</text>
+<text x="257" y="207" class="label" text-anchor="middle">router</text>
+</g>
+<g data-id="proxy"><rect class="node" x="383" y="240" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(411 248) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 21H2m8-18H7a2 2 0 0 0-2 2v16m9-9h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992zm3 0h-3"/></g></g>
+<text x="431" y="302" class="label" text-anchor="middle">Reverse proxy</text>
+<text x="431" y="315" class="label" text-anchor="middle">LXC</text>
+</g>
+<g data-id="dns"><rect class="node" x="383" y="132" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(411 140) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m10.586 5.414l-5.172 5.172m13.172 2.828l-5.172 5.172M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/></g></g>
+<text x="431" y="194" class="label" text-anchor="middle">DNS LXC</text>
+</g>
+<g data-id="ha"><rect class="node" x="557" y="132" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(585 140) scale(1.6667)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 14c.2-1 .7-1.7 1.5-2.5c1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5c.7.7 1.3 1.5 1.5 2.5m0 4h6m-5 4h4"/></g>
+<text x="605" y="194" class="label" text-anchor="middle">Home automation</text>
+<text x="605" y="207" class="label" text-anchor="middle">VM</text>
+</g>
+<g data-id="media"><rect class="node" x="557" y="240" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(585 248) scale(1.6667)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m12.296 3.464l3.02 3.956M20.2 6L3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3zM3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm3.18-5.724l3.1 3.899"/></g>
+<text x="605" y="302" class="label" text-anchor="middle">Media server VM</text>
+</g>
+<g data-id="nas"><rect class="node" x="731" y="240" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(759 248) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 16V8m4 8V8m4 8V8M6 12h.01M6 16h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></g></g>
+<text x="779" y="302" class="label" text-anchor="middle">NAS VM</text>
+</g>
+<g data-id="pool"><rect class="node" x="927" y="132" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(955 140) scale(1.6667)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16h.01m-7.798-4.423a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zm19.734.436H2.054M6 16h.01"/></g>
+<text x="975" y="194" class="label" text-anchor="middle">ZFS pool</text>
+</g>
+<g data-id="backup"><rect class="node" x="731" y="132" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(759 140) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3a4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/></g></g>
+<text x="779" y="194" class="label" text-anchor="middle">Backup server VM</text>
+</g>
+<g class="legend-box"><rect class="legend" x="12" y="428" width="161" height="368" rx="8"/>
+<text x="22" y="450" class="legend-title" text-anchor="start">Legend</text>
+<g class="icon" transform="translate(22 460) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g></g>
+<text x="46" y="472" class="legend-label" text-anchor="start">Homelab</text>
+<g class="icon" transform="translate(22 482) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3zM7 16.5l-4.74-2.85M7 16.5l5-3m-5 3v5.17m5-8.17V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5zm5 3l-5-3m5 3l4.74-2.85M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3l5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0zM12 8L7.26 5.15M12 8l4.74-2.85M12 13.5V8"/></g></g>
+<text x="46" y="494" class="legend-label" text-anchor="start">Proxmox cluster</text>
+<g class="icon" transform="translate(22 504) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="46" y="516" class="legend-label" text-anchor="start">Server</text>
+<g class="icon" transform="translate(22 526) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"/></g></g>
+<text x="46" y="538" class="legend-label" text-anchor="start">Internet</text>
+<g class="icon" transform="translate(22 548) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6m4 0v6m0-18v6M3 15h18M3 9h18M8 15v6M8 3v6"/></g></g>
+<text x="46" y="560" class="legend-label" text-anchor="start">Firewall / router</text>
+<g class="icon" transform="translate(22 570) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 21H2m8-18H7a2 2 0 0 0-2 2v16m9-9h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992zm3 0h-3"/></g></g>
+<text x="46" y="582" class="legend-label" text-anchor="start">Reverse proxy LXC</text>
+<g class="icon" transform="translate(22 592) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m10.586 5.414l-5.172 5.172m13.172 2.828l-5.172 5.172M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/></g></g>
+<text x="46" y="604" class="legend-label" text-anchor="start">DNS LXC</text>
+<g class="icon" transform="translate(22 614) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 14c.2-1 .7-1.7 1.5-2.5c1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5c.7.7 1.3 1.5 1.5 2.5m0 4h6m-5 4h4"/></g>
+<text x="46" y="626" class="legend-label" text-anchor="start">Home automation VM</text>
+<g class="icon" transform="translate(22 636) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m12.296 3.464l3.02 3.956M20.2 6L3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3zM3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm3.18-5.724l3.1 3.899"/></g>
+<text x="46" y="648" class="legend-label" text-anchor="start">Media server VM</text>
+<g class="icon" transform="translate(22 658) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10 16V8m4 8V8m4 8V8M6 12h.01M6 16h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></g></g>
+<text x="46" y="670" class="legend-label" text-anchor="start">NAS VM</text>
+<g class="icon" transform="translate(22 680) scale(0.6667000000000001)"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16h.01m-7.798-4.423a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zm19.734.436H2.054M6 16h.01"/></g>
+<text x="46" y="692" class="legend-label" text-anchor="start">ZFS pool</text>
+<g class="icon" transform="translate(22 702) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3a4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/></g></g>
+<text x="46" y="714" class="legend-label" text-anchor="start">Backup server VM</text>
+<rect class="node" x="22" y="726" width="16" height="12" rx="3" style="stroke:#64748b"/>
+<text x="46" y="736" class="legend-label" text-anchor="start">Homelab</text>
+<rect class="node" x="22" y="748" width="16" height="12" rx="3" style="stroke:#ea580c"/>
+<rect x="22" y="748" width="16" height="12" rx="3" style="fill:rgba(234,88,12,0.10)"/>
+<text x="46" y="758" class="legend-label" text-anchor="start">Proxmox cluster</text>
+<rect class="node" x="22" y="770" width="16" height="12" rx="3" style="stroke:#dc2626"/>
+<rect x="22" y="770" width="16" height="12" rx="3" style="fill:rgba(220,38,38,0.10)"/>
+<text x="46" y="780" class="legend-label" text-anchor="start">Firewall / router</text>
+</g>
+</g></svg>

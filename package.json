@@ -20,7 +20,8 @@
     "typecheck": "tsc -p packages/core && tsc -p packages/app && tsc -p packages/mcp && tsc -p packages/cli",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "demo:record": "node scripts/record-demo.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

@@ -1,0 +1,52 @@
+---
+title: Proxmox homelab
+---
+architecture-beta
+  %% Hand-written example: an on-prem homelab, a three-node Proxmox cluster behind a firewall.
+
+  group homelab(lucide:house)[Homelab]
+  group pve(lucide:boxes)[Proxmox cluster] in homelab
+  group pve1(server)[pve1] in pve
+  group pve2(server)[pve2] in pve
+  group pve3(server)[pve3] in pve
+
+  service internet(internet)[Internet]
+  service router(lucide:brick-wall)[Firewall / router] in homelab
+  service proxy(lucide:door-open)[Reverse proxy LXC] in pve1
+  service dns(lucide:waypoints)[DNS LXC] in pve1
+  service ha(lucide:lightbulb)[Home automation VM] in pve2
+  service media(lucide:clapperboard)[Media server VM] in pve2
+  service nas(lucide:server-nas)[NAS VM] in pve3
+  service pool(disk)[ZFS pool] in pve3
+  service backup(lucide:database-backup)[Backup server VM] in pve3
+
+  internet:R -[WAN]-> L:router
+  router:B -[HTTPS]-> L:proxy
+  router:R -[DNS]-> L:dns
+  proxy:T -[HTTP]-> L:ha
+  proxy:R -[HTTP]-> L:media
+  media:R -[NFS]-> L:nas
+  nas:R -[ZFS]-> B:pool
+  backup:R -[backups]-> L:pool
+
+  %% @layout opsdraw canvas positions (Mermaid ignores these lines)
+  %% @pos homelab 185 12 910 388
+  %% @pos pve 145 40 741 324
+  %% @pos pve1 29 40 144 260
+  %% @pos pve2 203 40 144 260
+  %% @pos pve3 377 40 340 260
+  %% @pos internet 12 132
+  %% @pos router 24 120
+  %% @pos proxy 24 148
+  %% @pos dns 24 40
+  %% @pos ha 24 40
+  %% @pos media 24 148
+  %% @pos nas 24 148
+  %% @pos pool 220 40
+  %% @pos backup 24 40
+  %% @style homelab stroke=gray
+  %% @style pve fill=orange stroke=orange
+  %% @style router fill=red stroke=red
+  %% @route nas pool 975,284
+  %% @route proxy ha 431,230 518,230 518,176
+  %% @route router proxy 257,284

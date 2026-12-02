@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="408" height="662" viewBox="0 0 408 662" role="img" aria-labelledby="opsdraw-title opsdraw-desc">
+<title id="opsdraw-title">Imported from Terraform and Kubernetes</title>
+<desc id="opsdraw-desc">4 services, 2 groups, 1 connections</desc>
+<metadata id="opsdraw-source" data-format="mermaid">---
+title: Imported from Terraform and Kubernetes
+---
+architecture-beta
+
+  group tf_main(lucide:network)[main]
+  group tf_app(lucide:network)[app] in tf_main
+
+  service tf_web(server)[web] in tf_app
+  service tf_db(database)[db] in tf_app
+  service k8s_deployment_api(lucide:split)[api]
+  service k8s_service_api(lucide:split)[api]
+
+  k8s_service_api:R --&gt; L:k8s_deployment_api
+
+  %% @layout opsdraw canvas positions (Mermaid ignores these lines)
+  %% @pos tf_main 12 12 192 324
+  %% @pos tf_app 24 40 144 260
+  %% @pos tf_web 24 40
+  %% @pos tf_db 24 148
+  %% @pos k8s_deployment_api 276 384
+  %% @pos k8s_service_api 108 384
+</metadata>
+<style>svg{--bg:#ffffff;--text:#1c2330;--muted:#667085;--node:#ffffff;--border:#c9ced6;--group-bg:rgba(37,99,235,0.05);--group-border:#93a8d6;--edge:#5b6472;--label-bg:#ffffff;}.bg{fill:var(--bg)}.node{fill:var(--node);stroke:var(--border)}.group{fill:var(--group-bg);stroke:var(--group-border);stroke-dasharray:6 4}.junction{fill:var(--muted)}.edge{fill:none;stroke:var(--edge);stroke-width:1.5}.arrow{fill:var(--edge)}.icon{color:var(--text)}.label,.group-label,.edge-label,.legend-label,.legend-title{fill:var(--text);font-family:system-ui,-apple-system,'Segoe UI','Noto Sans','Noto Sans Hebrew','Noto Sans Arabic',sans-serif}.label,.legend-label{font-size:11px}.group-label,.legend-title{font-size:12px;font-weight:600}.edge-label{font-size:10px}.edge-label-bg{fill:var(--label-bg)}.legend{fill:var(--bg);stroke:var(--border)}</style>
+<defs><marker id="opsdraw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs>
+<rect class="bg" width="100%" height="100%"/>
+<g transform="translate(12 12)">
+<g data-id="tf_main"><rect class="group" x="12" y="12" width="192" height="324" rx="12"/>
+<g class="icon" transform="translate(22 21) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="44" y="33" class="group-label" text-anchor="start">main</text>
+</g>
+<g data-id="tf_app"><rect class="group" x="36" y="52" width="144" height="260" rx="12"/>
+<g class="icon" transform="translate(46 61) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="68" y="73" class="group-label" text-anchor="start">app</text>
+</g>
+<path class="edge" d="M204 428 L220 428 L240 428 L240 428 L260 428 L276 428" marker-end="url(#opsdraw-arrow)"/>
+<g data-id="tf_web"><rect class="node" x="60" y="92" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(88 100) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="108" y="154" class="label" text-anchor="middle">web</text>
+</g>
+<g data-id="tf_db"><rect class="node" x="60" y="200" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(88 208) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></g></g>
+<text x="108" y="262" class="label" text-anchor="middle">db</text>
+</g>
+<g data-id="k8s_deployment_api"><rect class="node" x="276" y="384" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(304 392) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></g>
+<text x="324" y="446" class="label" text-anchor="middle">api</text>
+</g>
+<g data-id="k8s_service_api"><rect class="node" x="108" y="384" width="96" height="88" rx="10"/>
+<g class="icon" transform="translate(136 392) scale(1.6667)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></g>
+<text x="156" y="446" class="label" text-anchor="middle">api</text>
+</g>
+<g class="legend-box"><rect class="legend" x="12" y="500" width="129" height="126" rx="8"/>
+<text x="22" y="522" class="legend-title" text-anchor="start">Legend</text>
+<g class="icon" transform="translate(22 532) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="6" height="6" x="16" y="16" rx="1"/><rect width="6" height="6" x="2" y="16" rx="1"/><rect width="6" height="6" x="9" y="2" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3m-7-4V8"/></g></g>
+<text x="46" y="544" class="legend-label" text-anchor="start">Network</text>
+<g class="icon" transform="translate(22 554) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01M6 18h.01"/></g></g>
+<text x="46" y="566" class="legend-label" text-anchor="start">web</text>
+<g class="icon" transform="translate(22 576) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></g></g>
+<text x="46" y="588" class="legend-label" text-anchor="start">db</text>
+<g class="icon" transform="translate(22 598) scale(0.6667000000000001)"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></g>
+<text x="46" y="610" class="legend-label" text-anchor="start">Load balancer</text>
+</g>
+</g></svg>

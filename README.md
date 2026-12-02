@@ -4,6 +4,11 @@
 Both views edit the same plain Mermaid file, so diagrams live in git, render on GitHub and GitLab,
 and can be generated from your infrastructure code or by an AI assistant over MCP.
 
+**[Try it in your browser](https://eran132.github.io/opsdraw/)**: no account, and nothing leaves
+your machine.
+
+![Dragging a node on the canvas rewrites its %% @pos line in the text; editing a label in the text updates the canvas](docs/media/demo.gif)
+
 - **Two-way sync.** Edit the Mermaid `architecture-beta` text and the canvas follows; drag, connect,
   nest or rename on the canvas and the text is rewritten. Canvas positions are stored as
   `%% @pos` comments and auto-layout's orthogonal edge routes as `%% @route <from> <to> x,y …`
@@ -101,6 +106,11 @@ Eraser, Miro and Lucidchart are trademarks of their respective owners; OpsDraw i
 with them.
 
 ## Getting started
+
+The hosted build at <https://eran132.github.io/opsdraw/> is the same app; the steps below run it
+locally. Sample diagrams to open with **File › Open** are in [examples/](examples/).
+
+![The OpsDraw editor: the Mermaid text of a three-tier AWS architecture on the left, the diagram on a canvas on the right](docs/media/screenshot.png)
 
 Requires Node.js 20.19 or newer.
 
