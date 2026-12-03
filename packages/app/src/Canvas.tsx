@@ -6,10 +6,14 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
+  applyEdgeChanges,
   applyNodeChanges,
+  getViewportForBounds,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type Edge,
+  type EdgeChange,
   type NodeChange,
   type OnSelectionChangeParams,
 } from '@xyflow/react';
@@ -27,6 +31,7 @@ import {
 } from '@opsdraw/core';
 import { CanvasActionsContext, nodeTypes, type ArchFlowNode } from './nodes';
 import { edgeTypes } from './edges';
+import { LabelEditContext, cleanLabelInput, type EditTarget } from './LabelEditor';
 import { useTheme } from './theme';
 import { copySelection, cutSelection, duplicateSelection, pasteClipboard } from './clipboard';
 
@@ -40,10 +45,30 @@ export type Selection =
 export const selectedNodeIds = (s: Selection): string[] =>
   s?.type === 'node' ? [s.id] : s?.type === 'nodes' ? s.ids : [];
 
+/** True when two selections pick the same things, whatever their order or shape. */
+export function sameSelection(a: Selection, b: Selection): boolean {
+  if (a?.type === 'edge' || b?.type === 'edge')
+    return a?.type === 'edge' && b?.type === 'edge' && a.index === b.index;
+  const x = selectedNodeIds(a);
+  const y = new Set(selectedNodeIds(b));
+  return x.length === y.size && x.every((id) => y.has(id));
+}
+
+/** Selection for a list of node ids: none, one node or several. */
+const nodesSelection = (ids: string[]): Selection =>
+  ids.length > 1 ? { type: 'nodes', ids } : ids.length ? { type: 'node', id: ids[0]! } : null;
+
 /** Diagrams bigger than this only draw what is in view. */
 export const LARGE_DIAGRAM = 200;
 
 const NUDGE_COMMIT_MS = 400;
+const DELETE_KEYS = ['Delete', 'Backspace'];
+/**
+ * Held while clicking, these add a node to the selection or take it out. Key lists are constants:
+ * React Flow re-subscribes its key listeners whenever it gets a new array, and a re-subscription
+ * between keydown and keyup leaves the key "held", so later plain clicks toggled nodes.
+ */
+const MULTI_SELECT_KEYS = ['Shift', 'Meta', 'Control'];
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -60,17 +85,35 @@ export interface PaletteItem {
 
 export const DRAG_MIME = 'application/x-opsdraw';
 
-const GROUP_DEFAULT = { w: 320, h: 220 };
+export const GROUP_DEFAULT = { w: 320, h: 220 };
+
+/** Fitting the view never zooms out further than this; a bigger diagram shows its top left. */
+export const MIN_FIT_ZOOM = 0.75;
+const FIT_PADDING = 0.15;
+/** Space left between the canvas edge and a group too big to centre. */
+const FIT_MARGIN = 24;
+
+/** A label edited in place on the canvas, as typed so far. */
+export interface LabelDraft {
+  target: EditTarget;
+  value: string;
+}
+
+/** An edit the app announces with an Undo button; other edits need no name. */
+export type CanvasAction = 'paste';
 
 interface Props {
   wheelZoom: boolean;
   diagram: Diagram;
-  onChange(d: Diagram): void;
+  onChange(d: Diagram, action?: CanvasAction): void;
   selection: Selection;
   onSelect(s: Selection): void;
   /** Changes when a new document is loaded, to re-fit the view. */
   fitKey: number;
-  onEditLabel(): void;
+  /** The label being typed in place, for the inspector to show; null when no edit is open. */
+  onLabelDraft?(draft: LabelDraft | null): void;
+  /** False while another view (the Mermaid preview) covers the canvas: it ignores keys then. */
+  active?: boolean;
 }
 
 function depthOf(d: Diagram, n: ArchNode, byId?: Map<string, ArchNode>): number {
@@ -122,6 +165,8 @@ function toFlowEdges(d: Diagram, selectedIndex: number | null): Edge[] {
     // Auto-layout's stored route when there is one; it is dropped once an end moves.
     ...(e.route?.length ? { type: 'routed', data: { route: e.route } } : { type: 'smoothstep' }),
     selected: i === selectedIndex,
+    // A click within 6px of the line selects it.
+    interactionWidth: 12,
     markerEnd: e.arrowEnd ? { type: MarkerType.ArrowClosed, width: 18, height: 18 } : undefined,
     markerStart: e.arrowStart ? { type: MarkerType.ArrowClosed, width: 18, height: 18 } : undefined,
   }));
@@ -130,7 +175,7 @@ function toFlowEdges(d: Diagram, selectedIndex: number | null): Edge[] {
 /** The parts of a keyboard event the canvas uses; satisfied by React and DOM events alike. */
 type CanvasKeyEvent = Pick<
   KeyboardEvent,
-  'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
+  'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
 > & { target: EventTarget | null };
 
 export function Canvas({
@@ -140,9 +185,14 @@ export function Canvas({
   selection,
   onSelect,
   fitKey,
-  onEditLabel,
+  onLabelDraft,
+  active = true,
 }: Props) {
+  // Lets the e2e suite check the error boundary around the stage.
+  if ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas)
+    throw new Error('Canvas crash requested for testing');
   const rf = useReactFlow<ArchFlowNode>();
+  const store = useStoreApi<ArchFlowNode>();
   const theme = useTheme().resolved;
   const selectedKey = selectedNodeIds(selection).join('\n');
   const selectionRef = useRef(selection);
@@ -151,23 +201,78 @@ export function Canvas({
   const [nodes, setNodes] = useState<ArchFlowNode[]>(() =>
     toFlowNodes(diagram, new Set(selectedNodeIds(selection))),
   );
-  const edges = useMemo(() => toFlowEdges(diagram, selectedEdge), [diagram, selectedEdge]);
+  const [edges, setEdges] = useState<Edge[]>(() => toFlowEdges(diagram, selectedEdge));
   const diagramRef = useRef(diagram);
   diagramRef.current = diagram;
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   const container = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     setNodes(toFlowNodes(diagram, new Set(selectedKey ? selectedKey.split('\n') : [])));
   }, [diagram, selectedKey]);
 
+  useEffect(() => {
+    setEdges(toFlowEdges(diagram, selectedEdge));
+  }, [diagram, selectedEdge]);
+
+  /** Absolute rectangle of a node as the canvas currently draws it. */
+  const rectOf = useCallback(
+    (id: string) => {
+      const n = rf.getInternalNode(id);
+      if (!n) return null;
+      const { x, y } = n.internals.positionAbsolute;
+      return { x, y, w: n.measured.width ?? n.width ?? 0, h: n.measured.height ?? n.height ?? 0 };
+    },
+    [rf],
+  );
+
   // Fit the view to a newly loaded diagram. Node sizes, the startup layout and the panel widths
   // settle over several renders, so keep re-fitting for a short while, and again whenever the
-  // canvas is resized, until the user pans, zooms or drags something themselves.
+  // canvas is resized, until the user pans, zooms or drags something themselves. Clicks and key
+  // presses end the first, timed phase but not the re-fit on resize.
   const fitting = useRef(true);
   const userMoved = useRef(false);
-  const fit = useCallback(() => void rf.fitView({ padding: 0.15 }), [rf]);
+  /**
+   * Fits the diagram into the canvas, but not below MIN_FIT_ZOOM: small text is unreadable and
+   * the minimap shows the rest. A diagram that does not fit at that zoom is centred on its
+   * top-left group (or its top-left node when it has no groups).
+   */
+  const fit = useCallback(() => {
+    const el = container.current;
+    const all = rf.getNodes();
+    if (!el || !el.clientWidth || !el.clientHeight || !all.length) {
+      void rf.fitView({ padding: FIT_PADDING });
+      return;
+    }
+    const { clientWidth: w, clientHeight: h } = el;
+    const whole = getViewportForBounds(rf.getNodesBounds(all), w, h, 0.1, 2, FIT_PADDING);
+    if (whole.zoom >= MIN_FIT_ZOOM) {
+      void rf.setViewport(whole);
+      return;
+    }
+    const topLevel = all.filter((n) => !n.parentId);
+    const groups = topLevel.filter((n) => n.type === 'group');
+    let anchor: { x: number; y: number; w: number; h: number } | null = null;
+    for (const n of groups.length ? groups : topLevel) {
+      const r = rectOf(n.id);
+      if (r && (!anchor || r.x + r.y < anchor.x + anchor.y)) anchor = r;
+    }
+    if (!anchor) return;
+    const z = MIN_FIT_ZOOM;
+    // Centred along each axis where the anchor fits, else its start edge just inside the canvas.
+    const along = (start: number, size: number, room: number) =>
+      size * z <= room - 2 * FIT_MARGIN
+        ? room / 2 - (start + size / 2) * z
+        : FIT_MARGIN - start * z;
+    void rf.setViewport({
+      x: along(anchor.x, anchor.w, w),
+      y: along(anchor.y, anchor.h, h),
+      zoom: z,
+    });
+  }, [rf, rectOf]);
 
   useEffect(() => {
     fitting.current = true;
@@ -199,6 +304,10 @@ export function Canvas({
     };
   }, [fit]);
 
+  const stopFitting = useCallback(() => {
+    fitting.current = false;
+  }, []);
+
   const onUserMove = useCallback(() => {
     fitting.current = false;
     userMoved.current = true;
@@ -209,16 +318,11 @@ export function Canvas({
     [],
   );
 
-  /** Absolute rectangle of a node as the canvas currently draws it. */
-  const rectOf = useCallback(
-    (id: string) => {
-      const n = rf.getInternalNode(id);
-      if (!n) return null;
-      const { x, y } = n.internals.positionAbsolute;
-      return { x, y, w: n.measured.width ?? n.width ?? 0, h: n.measured.height ?? n.height ?? 0 };
-    },
-    [rf],
-  );
+  // Only selection is taken from the canvas; removals go through onDelete into the diagram.
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    const select = changes.filter((c) => c.type === 'select');
+    if (select.length) setEdges((es) => applyEdgeChanges(select, es));
+  }, []);
 
   /** Deepest group under a point, skipping `exclude` and everything inside it. */
   const groupAt = useCallback(
@@ -275,8 +379,18 @@ export function Canvas({
     [groupAt, onChange, rectOf],
   );
 
+  /** Set when Escape cancels a connection being dragged, so letting go creates nothing. */
+  const connectionCancelled = useRef(false);
+
+  const cancelConnection = useCallback(() => {
+    connectionCancelled.current = true;
+    // React Flow ends a connection drag on mouseup anywhere in the document.
+    document.dispatchEvent(new MouseEvent('mouseup'));
+  }, []);
+
   const onConnect = useCallback(
     (c: Connection) => {
+      if (connectionCancelled.current) return;
       if (!c.source || !c.target || c.source === c.target) return;
       const d = diagramRef.current;
       const a = rectOf(c.source);
@@ -317,13 +431,53 @@ export function Canvas({
 
   const onSelectionChange = useCallback(
     ({ nodes: ns, edges: es }: OnSelectionChangeParams) => {
-      if (ns.length > 1) onSelect({ type: 'nodes', ids: ns.map((n) => n.id) });
-      else if (ns.length === 1 && !es.length) onSelect({ type: 'node', id: ns[0]!.id });
-      else if (es.length === 1 && !ns.length)
-        onSelect({ type: 'edge', index: Number(es[0]!.id.slice(1)) });
-      else if (!ns.length && !es.length) onSelect(null);
+      // Nodes win over edges picked up with them; only one edge can be shown at a time.
+      const next: Selection = ns.length
+        ? nodesSelection(ns.map((n) => n.id))
+        : es.length
+          ? { type: 'edge', index: Number(es[es.length - 1]!.id.slice(1)) }
+          : null;
+      // The canvas reports again whenever its nodes are rebuilt; passing an unchanged selection
+      // back up would rebuild them once more, without end.
+      if (sameSelection(next, selectionRef.current)) return;
+      onSelect(next);
     },
     [onSelect],
+  );
+
+  /** A plain click on a node of a multi-selection selects only that node. */
+  const onNodeClick = useCallback(
+    (e: React.MouseEvent, node: ArchFlowNode) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+      if (selectedNodeIds(selectionRef.current).length > 1) onSelect({ type: 'node', id: node.id });
+    },
+    [onSelect],
+  );
+
+  /** Shift+1 fits the diagram, Shift+2 the selection, Shift+0 zooms to 100%. */
+  const viewKey = useCallback(
+    (code: string) => {
+      if (code === 'Digit1') {
+        // Back to automatic fitting, as on load.
+        userMoved.current = false;
+        fit();
+        return true;
+      }
+      if (code === 'Digit2') {
+        const ids = selectedNodeIds(selectionRef.current);
+        if (!ids.length) return false;
+        userMoved.current = true;
+        void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.15 });
+        return true;
+      }
+      if (code === 'Digit0') {
+        userMoved.current = true;
+        void rf.zoomTo(1);
+        return true;
+      }
+      return false;
+    },
+    [fit, rf],
   );
 
   const onDrop = useCallback(
@@ -437,26 +591,135 @@ export function Canvas({
         });
         // The diagram may have changed while the clipboard was read; paste into the current one.
         if (!out || diagramRef.current !== d) return;
-        onChange(out.diagram);
+        onChange(out.diagram, 'paste');
         onSelect(out.selection);
       }
     },
     [groupAt, onChange, onSelect, rf],
   );
 
+  /** The node or connection whose label is being edited in place. */
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const onLabelDraftRef = useRef(onLabelDraft);
+  onLabelDraftRef.current = onLabelDraft;
+
+  /** Opens the in-place editor on a node (not a junction: it has no label) or a connection. */
+  const startEdit = useCallback(
+    (target: EditTarget) => {
+      commitNudge();
+      if (target.type === 'node') {
+        const n = diagramRef.current.nodes.find((x) => x.id === target.id);
+        if (!n || n.kind === 'junction') return false;
+        if (!sameSelection(selectionRef.current, { type: 'node', id: n.id }))
+          onSelect({ type: 'node', id: n.id });
+        onLabelDraftRef.current?.({ target, value: n.label ?? n.id });
+      } else {
+        const index = Number(target.id.slice(1));
+        const e = diagramRef.current.edges[index];
+        if (!e) return false;
+        if (!sameSelection(selectionRef.current, { type: 'edge', index }))
+          onSelect({ type: 'edge', index });
+        onLabelDraftRef.current?.({ target, value: e.label ?? '' });
+      }
+      setEditing(target);
+      return true;
+    },
+    [commitNudge, onSelect],
+  );
+
+  /** Edits the label of the selected node or connection, for F2 and Enter. */
+  const editSelection = useCallback(() => {
+    const s = selectionRef.current;
+    if (s?.type === 'node') return startEdit({ type: 'node', id: s.id });
+    if (s?.type === 'edge') return startEdit({ type: 'edge', id: `e${s.index}` });
+    return false;
+  }, [startEdit]);
+
+  const labelEditing = useMemo(
+    () => ({
+      target: editing,
+      onDraft(value: string) {
+        const target = editingRef.current;
+        if (target) onLabelDraftRef.current?.({ target, value });
+      },
+      onFinish(value: string | null, byKey: boolean) {
+        const target = editingRef.current;
+        setEditing(null);
+        onLabelDraftRef.current?.(null);
+        // After Enter or Escape the keyboard stays on the canvas; a click elsewhere keeps its focus.
+        if (byKey) container.current?.focus({ preventScroll: true });
+        if (!target || value === null) return;
+        const label = cleanLabelInput(value);
+        const d = diagramRef.current;
+        if (target.type === 'node') {
+          const n = d.nodes.find((x) => x.id === target.id);
+          // A node always shows a label; an emptied field leaves it as it was.
+          if (!n || !label || label === (n.label ?? n.id)) return;
+          onChange({ ...d, nodes: d.nodes.map((x) => (x === n ? { ...x, label } : x)) });
+        } else {
+          const index = Number(target.id.slice(1));
+          const e = d.edges[index];
+          // An emptied field takes the label off the connection.
+          if (!e || (label || undefined) === e.label) return;
+          const edges = d.edges.map((x, i) => {
+            if (i !== index) return x;
+            const { label: _old, ...rest } = x;
+            return label ? { ...rest, label } : rest;
+          });
+          onChange({ ...d, edges });
+        }
+      },
+    }),
+    [editing, onChange],
+  );
+
+  // The node or connection went away while being edited (typed out in the code editor, undone).
+  useEffect(() => {
+    if (!editing) return;
+    const gone =
+      editing.type === 'node'
+        ? !diagram.nodes.some((n) => n.id === editing.id)
+        : !diagram.edges[Number(editing.id.slice(1))];
+    if (gone) {
+      setEditing(null);
+      onLabelDraftRef.current?.(null);
+    }
+  }, [diagram, editing]);
+
   const onKeyDown = useCallback(
     (e: CanvasKeyEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
       const dir = ARROWS[e.key];
-      if (!dir || e.ctrlKey || e.metaKey || e.altKey) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!dir || mod || e.altKey) {
         commitNudge();
-        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        if (mod && !e.altKey && !e.shiftKey) {
           const key = e.key.toLowerCase();
           if (key === 'd' || key === 'c' || key === 'x' || key === 'v') {
             e.preventDefault();
             void clipboardAction(key);
+          } else if (key === 'a') {
+            e.preventDefault();
+            const next = nodesSelection(diagramRef.current.nodes.map((n) => n.id));
+            if (!sameSelection(next, selectionRef.current)) onSelect(next);
           }
+        } else if ((e.key === 'F2' || e.key === 'Enter') && !mod && !e.altKey && !e.shiftKey) {
+          if (editSelection()) e.preventDefault();
+        } else if (e.key === 'Escape' && !mod && !e.altKey) {
+          // First cancel a connection being drawn, then clear the selection. With neither, the
+          // key goes on (to leave focus mode).
+          if (store.getState().connection.inProgress) {
+            e.preventDefault();
+            cancelConnection();
+          } else if (selectionRef.current) {
+            e.preventDefault();
+            onSelect(null);
+          }
+        } else if (e.shiftKey && !mod && !e.altKey && e.code && viewKey(e.code)) {
+          e.preventDefault();
         }
         return;
       }
@@ -492,7 +755,7 @@ export function Canvas({
       clearTimeout(burst.timer);
       burst.timer = setTimeout(commitNudge, NUDGE_COMMIT_MS);
     },
-    [clipboardAction, commitNudge],
+    [cancelConnection, clipboardAction, commitNudge, editSelection, onSelect, store, viewKey],
   );
 
   // A re-render can replace the focused node's element, dropping focus to <body>. Keys pressed
@@ -500,9 +763,9 @@ export function Canvas({
   // pointer is over it. Inputs and the code editor keep their own keys (focus is not on body).
   useEffect(() => {
     const onWindowKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const active = document.activeElement;
-      if (active && active !== document.body) return;
+      if (e.defaultPrevented || !activeRef.current) return;
+      const focused = document.activeElement;
+      if (focused && focused !== document.body) return;
       const hasSelection = nodesRef.current.some((n) => n.selected);
       if (!hasSelection && !pointer.current) return;
       onKeyDown(e);
@@ -514,70 +777,83 @@ export function Canvas({
 
   return (
     <CanvasActionsContext.Provider value={actions}>
-      <div
-        ref={container}
-        className="canvas"
-        dir="ltr"
-        // Focusable so arrow keys reach it after a click on the empty pane, not only on a node.
-        tabIndex={-1}
-        onMouseDownCapture={() => {
-          const el = container.current;
-          if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
-        }}
-        onKeyDown={onKeyDown}
-        onMouseMove={(e) => {
-          pointer.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-        }}
-        onMouseLeave={() => {
-          pointer.current = null;
-        }}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitNudge();
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={onDrop}
-        // Any interaction with the canvas (click, key, drop) ends automatic fitting, so pasting
-        // or adding a node right after a load never moves the view under the user.
-        onPointerDownCapture={onUserMove}
-        onKeyDownCapture={onUserMove}
-        onDropCapture={onUserMove}
-      >
-        <ReactFlow<ArchFlowNode>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          onNodeDragStop={onNodeDragStop}
-          onNodeDragStart={onUserMove}
-          // Only user gestures carry an event; programmatic fitView calls don't.
-          onMoveStart={(event) => event && onUserMove()}
-          onConnect={onConnect}
-          onDelete={onDelete}
-          onSelectionChange={onSelectionChange}
-          onNodeDoubleClick={onEditLabel}
-          connectionMode={ConnectionMode.Loose}
-          deleteKeyCode={['Delete', 'Backspace']}
-          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
-          // Arrow keys are handled above, in grid steps and as one undoable change.
-          disableKeyboardA11y
-          onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}
-          colorMode={theme}
-          panOnScroll={!wheelZoom}
-          zoomOnScroll={wheelZoom}
-          zoomOnPinch
-          snapToGrid
-          snapGrid={[8, 8]}
-          fitView
-          // The default floor (0.5) can't fit a wide diagram into a narrow canvas pane.
-          minZoom={0.1}
-          proOptions={{ hideAttribution: false }}
+      <LabelEditContext.Provider value={labelEditing}>
+        <div
+          ref={container}
+          className="canvas"
+          data-active={active}
+          // Hidden behind the preview: out of the tab order and the accessibility tree.
+          inert={!active}
+          dir="ltr"
+          // Focusable so arrow keys reach it after a click on the empty pane, not only on a node.
+          tabIndex={-1}
+          onMouseDownCapture={() => {
+            const el = container.current;
+            if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+          }}
+          onKeyDown={onKeyDown}
+          onMouseMove={(e) => {
+            pointer.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          }}
+          onMouseLeave={() => {
+            pointer.current = null;
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitNudge();
+          }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={onDrop}
+          // Any interaction with the canvas (click, key, drop) ends the timed fitting after a load,
+          // so pasting or adding a node right away never moves the view under the user.
+          onPointerDownCapture={stopFitting}
+          onKeyDownCapture={stopFitting}
+          onDropCapture={stopFitting}
         >
-          <Background gap={16} />
-          <Controls />
-          <MiniMap pannable zoomable style={{ width: 168, height: 112 }} />
-        </ReactFlow>
-      </div>
+          <ReactFlow<ArchFlowNode>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodeClick={onNodeClick}
+            onNodeDragStop={onNodeDragStop}
+            onNodeDragStart={onUserMove}
+            // Only user gestures carry an event; programmatic fitView calls don't. onMove, not
+            // onMoveStart: a plain click on the pane starts a move that never changes the view.
+            onMove={(event) => event && onUserMove()}
+            onConnectStart={() => (connectionCancelled.current = false)}
+            onConnectEnd={() => (connectionCancelled.current = false)}
+            onConnect={onConnect}
+            onDelete={onDelete}
+            onSelectionChange={onSelectionChange}
+            onNodeDoubleClick={(_, node) => startEdit({ type: 'node', id: node.id })}
+            onEdgeDoubleClick={(_, edge) => startEdit({ type: 'edge', id: edge.id })}
+            connectionMode={ConnectionMode.Loose}
+            // React Flow listens for Delete on the whole document; not while the canvas is hidden.
+            deleteKeyCode={active ? DELETE_KEYS : null}
+            multiSelectionKeyCode={MULTI_SELECT_KEYS}
+            // Arrow keys are handled above, in grid steps and as one undoable change.
+            disableKeyboardA11y
+            onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}
+            colorMode={theme}
+            panOnScroll={!wheelZoom}
+            zoomOnScroll={wheelZoom}
+            zoomOnPinch
+            snapToGrid
+            snapGrid={[8, 8]}
+            fitView
+            fitViewOptions={{ padding: FIT_PADDING, minZoom: MIN_FIT_ZOOM }}
+            // The default floor (0.5) can't fit a wide diagram into a narrow canvas pane.
+            minZoom={0.1}
+            proOptions={{ hideAttribution: false }}
+          >
+            <Background gap={16} />
+            <Controls />
+            <MiniMap pannable zoomable style={{ width: 168, height: 112 }} />
+          </ReactFlow>
+        </div>
+      </LabelEditContext.Provider>
     </CanvasActionsContext.Provider>
   );
 }

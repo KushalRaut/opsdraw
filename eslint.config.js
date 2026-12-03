@@ -11,6 +11,8 @@ export default tseslint.config(
       // Cargo and Tauri build output of the desktop shell.
       'packages/desktop/src-tauri/target/**',
       'packages/desktop/src-tauri/gen/**',
+      // Agent worktrees: separate checkouts of the repository.
+      '.claude/**',
     ],
   },
   js.configs.recommended,

@@ -19,15 +19,17 @@ const ja: Messages = {
     file: 'ファイル',
     export: 'エクスポート',
     autoLayout: '自動レイアウト',
+    download: '.mmd をダウンロード',
   },
   view: { label: '表示', canvas: 'キャンバス', preview: 'Mermaid プレビュー' },
+  canvasError: { message: '図の描画中に問題が発生しました。', reload: 'キャンバスを再読み込み' },
   palette: {
     search: 'アイコンを検索…',
     shapes: '図形',
     group: 'グループ',
     junction: 'ジャンクション',
     noResults: 'アイコンが見つかりません',
-    hint: 'キャンバスにドラッグします。ノードを選択中にクリックすると、そのアイコンを変更できます。',
+    hint: 'クリックまたはキャンバスへのドラッグで追加します。ノードを選択中にクリックすると、そのアイコンを変更できます。',
     categories: {
       compute: 'コンピューティング',
       data: 'データとストレージ',
@@ -101,7 +103,7 @@ const ja: Messages = {
     changedOnDisk: 'ファイルがディスク上で変更されました。',
     reload: '再読み込み',
     keepMine: '自分の変更を保持',
-    discardConfirm: '未保存の変更を破棄しますか?',
+    discardConfirm: '{{name}} の未保存の変更を破棄しますか? 最も古い変更は{{age}}のものです。',
     noEmbeddedSource: 'この画像には OpsDraw の図が埋め込まれていません。',
     draftRecover: '{{time}} の未保存の下書きを復元しますか?',
     draftDiffers: '{{time}} の下書きはディスク上のファイルと異なります。',
@@ -241,11 +243,40 @@ const ja: Messages = {
     focusStatus: '集中モード：Esc キーでパネルを再表示します。',
     reset: 'レイアウトをリセット',
   },
+  importChoice: {
+    title: 'インフラストラクチャのインポート',
+    message:
+      '{{name}} には未保存の変更があります。内容をインポートした図で置き換えますか (元に戻せます)? それとも、インポートを新しいドキュメントとして開き、変更を破棄しますか?',
+    replace: '置き換え',
+    openNew: '新しいドキュメントとして開く',
+    cancel: 'キャンセル',
+  },
+  help: {
+    menu: 'ヘルプ',
+    shortcuts: 'キーボードショートカット',
+    docs: 'ドキュメント',
+    issue: '問題を報告',
+    about: 'OpsDraw について',
+    license:
+      'Apache-2.0 · ベンダー名とアイコンは各所有者に帰属します。OpsDraw はそれらと提携していません。',
+    close: '閉じる',
+  },
+  undo: {
+    deleted: '{{name}} を削除しました',
+    deletedMore: '{{name}} とほか {{n}} 件を削除しました',
+    deletedEdge: '接続を削除しました',
+    deletedEdges: '{{n}} 件の接続を削除しました',
+    pasted: '{{name}} を貼り付けました',
+    pastedMore: '{{name}} とほか {{n}} 件を貼り付けました',
+  },
   status: {
     saved: '保存しました',
     unsaved: '未保存',
     unsavedDraft: '未保存 - 下書きをブラウザーに保持しています',
     terraformImported: '{{count}} 個のリソースをインポートしました',
+    downloaded: '{{name}} をダウンロードしました',
+    laidOut: '自動レイアウトを適用しました',
+    undo: '元に戻す',
   },
 };
 

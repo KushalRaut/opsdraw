@@ -28,6 +28,9 @@ type PickerWindow = Window & {
 
 const pickerWindow = window as PickerWindow;
 export const canWriteBack = isDesktop || typeof pickerWindow.showOpenFilePicker === 'function';
+/** Save without a file asks where to save it; otherwise (Firefox, Safari) it downloads. */
+export const canPickSaveLocation =
+  isDesktop || (canWriteBack && typeof pickerWindow.showSaveFilePicker === 'function');
 
 const MERMAID_TYPES = [
   { description: 'Mermaid', accept: { 'text/plain': ['.mmd', '.mermaid', '.md'] } },

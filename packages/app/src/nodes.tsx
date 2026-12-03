@@ -2,7 +2,9 @@ import { createContext, memo, useContext } from 'react';
 import type { CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react';
 import { cssColor, type NodeStyle } from '@opsdraw/core';
+import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
+import { LabelInput, useEditing } from './LabelEditor';
 
 export interface NodeData extends Record<string, unknown> {
   label?: string;
@@ -53,16 +55,26 @@ function Handles() {
   );
 }
 
-export const ServiceNode = memo(function ServiceNode({ data, selected }: NodeProps<ArchFlowNode>) {
+export const ServiceNode = memo(function ServiceNode({
+  id,
+  data,
+  selected,
+}: NodeProps<ArchFlowNode>) {
+  const { t } = useTranslation();
+  const editing = useEditing('node', id);
   return (
     <div
       className={`arch-service${selected ? ' selected' : ''}`}
       style={colorStyle(data.style, 'var(--node-bg)')}
     >
       <Icon refName={data.icon} size={44} />
-      <div className="arch-label" dir="auto">
-        {data.label}
-      </div>
+      {editing ? (
+        <LabelInput initial={data.label ?? ''} ariaLabel={t('inspector.label')} />
+      ) : (
+        <div className="arch-label" dir="auto">
+          {data.label}
+        </div>
+      )}
       <Handles />
     </div>
   );
@@ -70,6 +82,8 @@ export const ServiceNode = memo(function ServiceNode({ data, selected }: NodePro
 
 export const GroupNode = memo(function GroupNode({ id, data, selected }: NodeProps<ArchFlowNode>) {
   const actions = useContext(CanvasActionsContext);
+  const { t } = useTranslation();
+  const editing = useEditing('node', id);
   return (
     <div className={`arch-group${selected ? ' selected' : ''}`} style={colorStyle(data.style)}>
       <NodeResizer
@@ -80,7 +94,11 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
       />
       <div className="arch-group-title" dir="auto">
         {data.icon && <Icon refName={data.icon} size={18} />}
-        <span>{data.label}</span>
+        {editing ? (
+          <LabelInput initial={data.label ?? ''} ariaLabel={t('inspector.label')} />
+        ) : (
+          <span>{data.label}</span>
+        )}
       </div>
       <Handles />
     </div>

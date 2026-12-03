@@ -14,6 +14,7 @@ import {
   usePanes,
 } from './panes';
 import { PANE_SHORTCUTS } from './Workspace';
+import { HELP_LINKS } from './Dialogs';
 
 export const THEME_ICONS = { light: 'sun', dark: 'moon', system: 'monitor' } as const;
 
@@ -27,18 +28,24 @@ interface Props {
   onNew(): void;
   onOpen(): void;
   onSave(as: boolean): void;
+  /** "Save", or "Download .mmd" when saving can only download a copy. */
+  saveLabel: string;
   onImportIac(): void;
   onExport(kind: 'svg' | 'png'): void;
   onLayout(direction: LayoutDirection): void;
   onIconPacks(): void;
   onCommands(): void;
+  onAbout(): void;
 }
 
-/** The app bar: brand and file name, File and Export menus, layout, and app-wide settings. */
+/** Opens a help page in a new tab, without giving it a handle on the app. */
+const openPage = (url: string) => void window.open(url, '_blank', 'noopener,noreferrer');
+
+/** The app bar: brand and file name, File, Export, View and Help menus, layout, and settings. */
 export function AppBar(p: Props) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
-  const { layout, narrow } = usePanes();
+  const { layout, narrow, autoInspector } = usePanes();
   return (
     <header className="appbar">
       <div className="appbar-start">
@@ -60,7 +67,7 @@ export function AppBar(p: Props) {
             },
             {
               id: 'save',
-              label: t('toolbar.save'),
+              label: p.saveLabel,
               icon: 'save',
               shortcut: shortcut('Ctrl+S'),
               onSelect: () => p.onSave(false),
@@ -115,7 +122,7 @@ export function AppBar(p: Props) {
               id,
               label: t(`panes.name.${id}`),
               shortcut: shortcut(PANE_SHORTCUTS[id]),
-              checked: isOpen(layout, id, narrow),
+              checked: isOpen(layout, id, narrow, autoInspector),
               onSelect: () => togglePane(id),
             })),
             { type: 'separator', id: 'sep-position' },
@@ -167,6 +174,31 @@ export function AppBar(p: Props) {
             },
           ]}
         />
+        <MenuButton
+          label={t('help.menu')}
+          entries={[
+            {
+              id: 'shortcuts',
+              label: t('help.shortcuts'),
+              icon: 'keyboard',
+              onSelect: () => openPage(HELP_LINKS.shortcuts),
+            },
+            {
+              id: 'docs',
+              label: t('help.docs'),
+              icon: 'book-open',
+              onSelect: () => openPage(HELP_LINKS.docs),
+            },
+            {
+              id: 'issue',
+              label: t('help.issue'),
+              icon: 'bug',
+              onSelect: () => openPage(HELP_LINKS.issue),
+            },
+            { type: 'separator', id: 'sep' },
+            { id: 'about', label: t('help.about'), icon: 'info', onSelect: p.onAbout },
+          ]}
+        />
         <span className="appbar-divider" />
         <div className="segmented" role="group" aria-label={t('toolbar.autoLayout')}>
           <button
@@ -207,8 +239,11 @@ export function AppBar(p: Props) {
       <div className="appbar-end">
         <button
           type="button"
-          className="command-trigger"
+          // The tooltip shows only while the label is hidden (see .compact-tip).
+          className="command-trigger compact-tip"
+          aria-label={t('commands.open')}
           aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'}
+          data-tooltip={`${t('commands.open')} (${shortcut('Ctrl+K')})`}
           onClick={p.onCommands}
         >
           <UiIcon name="search" />

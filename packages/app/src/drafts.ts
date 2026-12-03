@@ -54,3 +54,18 @@ export async function clearDraft(key: string): Promise<void> {
 export function formatDraftTime(at: number, language: string): string {
   return new Date(at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
 }
+
+/**
+ * How long ago a moment was, in the UI language: "4 minutes ago", "vor 2 Stunden". Under a
+ * minute it counts seconds, so it never says "now" about work that exists.
+ */
+export function formatAge(at: number, language: string, now = Date.now()): string {
+  const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  const seconds = Math.max(1, Math.round((now - at) / 1000));
+  if (seconds < 60) return rtf.format(-seconds, 'second');
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return rtf.format(-minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, 'hour');
+  return rtf.format(-Math.round(hours / 24), 'day');
+}

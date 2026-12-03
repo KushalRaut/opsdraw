@@ -19,15 +19,20 @@ const de: Messages = {
     file: 'Datei',
     export: 'Exportieren',
     autoLayout: 'Auto-Layout',
+    download: '.mmd herunterladen',
   },
   view: { label: 'Ansicht', canvas: 'Zeichenfläche', preview: 'Mermaid-Vorschau' },
+  canvasError: {
+    message: 'Beim Zeichnen des Diagramms ist etwas schiefgelaufen.',
+    reload: 'Zeichenfläche neu laden',
+  },
   palette: {
     search: 'Icons suchen…',
     shapes: 'Formen',
     group: 'Gruppe',
     junction: 'Verbindungspunkt',
     noResults: 'Keine Icons gefunden',
-    hint: 'Auf die Zeichenfläche ziehen. Bei ausgewähltem Knoten klicken, um sein Icon zu ändern.',
+    hint: 'Klicken oder auf die Zeichenfläche ziehen, um hinzuzufügen. Bei ausgewähltem Knoten klicken, um sein Icon zu ändern.',
     categories: {
       compute: 'Compute',
       data: 'Daten & Speicher',
@@ -103,7 +108,8 @@ const de: Messages = {
     changedOnDisk: 'Die Datei wurde auf der Festplatte geändert.',
     reload: 'Neu laden',
     keepMine: 'Meine behalten',
-    discardConfirm: 'Ungespeicherte Änderungen verwerfen?',
+    discardConfirm:
+      'Ungespeicherte Änderungen an {{name}} verwerfen? Die erste wurde {{age}} gemacht.',
     noEmbeddedSource: 'Dieses Bild enthält kein eingebettetes OpsDraw-Diagramm.',
     draftRecover: 'Ungespeicherten Entwurf von {{time}} wiederherstellen?',
     draftDiffers: 'Der Entwurf von {{time}} unterscheidet sich von der Datei auf der Festplatte.',
@@ -243,11 +249,40 @@ const de: Messages = {
     focusStatus: 'Fokusmodus: Esc blendet die Bereiche wieder ein.',
     reset: 'Layout zurücksetzen',
   },
+  importChoice: {
+    title: 'Infrastruktur importieren',
+    message:
+      '{{name}} hat ungespeicherte Änderungen. Den Inhalt durch das importierte Diagramm ersetzen (lässt sich rückgängig machen) oder den Import als neues Dokument öffnen und die Änderungen verwerfen?',
+    replace: 'Ersetzen',
+    openNew: 'Als neues Dokument öffnen',
+    cancel: 'Abbrechen',
+  },
+  help: {
+    menu: 'Hilfe',
+    shortcuts: 'Tastenkürzel',
+    docs: 'Dokumentation',
+    issue: 'Problem melden',
+    about: 'Über OpsDraw',
+    license:
+      'Apache-2.0 · Herstellernamen und -icons gehören ihren Inhabern; OpsDraw ist nicht mit ihnen verbunden.',
+    close: 'Schließen',
+  },
+  undo: {
+    deleted: '{{name}} gelöscht',
+    deletedMore: '{{name}} und {{n}} weitere gelöscht',
+    deletedEdge: 'Verbindung gelöscht',
+    deletedEdges: '{{n}} Verbindungen gelöscht',
+    pasted: '{{name}} eingefügt',
+    pastedMore: '{{name}} und {{n}} weitere eingefügt',
+  },
   status: {
     saved: 'Gespeichert',
     unsaved: 'Nicht gespeichert',
     unsavedDraft: 'Nicht gespeichert - Entwurf im Browser gesichert',
     terraformImported: '{{count}} Ressourcen importiert',
+    downloaded: '{{name}} heruntergeladen',
+    laidOut: 'Auto-Layout angewendet',
+    undo: 'Rückgängig',
   },
 };
 

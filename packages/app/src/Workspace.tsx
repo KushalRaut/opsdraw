@@ -6,6 +6,7 @@ import {
   LIMITS,
   isOpen,
   RAIL,
+  noteWorkspaceHeight,
   resolveLayout,
   setFocusMode,
   setLayout,
@@ -60,7 +61,7 @@ interface Live {
  */
 export function Workspace(p: Props) {
   const { t } = useTranslation();
-  const { layout, narrow } = usePanes();
+  const { layout, narrow, autoInspector } = usePanes();
   const ref = useRef<HTMLElement>(null);
   const [box, setBox] = useState(() => ({
     width: typeof innerWidth === 'number' ? innerWidth : 1280,
@@ -71,7 +72,10 @@ export function Workspace(p: Props) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setBox({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () => {
+      noteWorkspaceHeight(el.clientHeight);
+      setBox({ width: el.clientWidth, height: el.clientHeight });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -84,9 +88,11 @@ export function Workspace(p: Props) {
         ...layout,
         sizes: { ...layout.sizes, [live.id]: live.size },
         collapsed: { ...layout.collapsed, [paneOf(live.id)]: live.collapsed },
+        // A drag sets the editor height in pixels, instead of the default share.
+        editorHeightShare: live.id === 'editorHeight' ? undefined : layout.editorHeightShare,
       }
     : layout;
-  const r = resolveLayout(liveLayout, box.width, box.height, narrow);
+  const r = resolveLayout(liveLayout, box.width, box.height, narrow, autoInspector);
   const above = r.editorPosition === 'above';
   const focus = r.focus;
 
@@ -353,8 +359,8 @@ function Splitter(p: SplitterProps) {
 /** A toggle button for the stage bar that shows or hides one side panel. */
 export function PaneToggle({ id, className = '' }: { id: PaneId; className?: string }) {
   const { t } = useTranslation();
-  const { layout, narrow } = usePanes();
-  const open = isOpen(layout, id, narrow);
+  const { layout, narrow, autoInspector } = usePanes();
+  const open = isOpen(layout, id, narrow, autoInspector);
   const icon =
     id === 'palette'
       ? 'panel-left'

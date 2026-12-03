@@ -32,6 +32,7 @@ vi.mock('idb-keyval', () => {
 import {
   UNTITLED_KEY,
   clearDraft,
+  formatAge,
   formatDraftTime,
   loadDraft,
   saveDraft,
@@ -92,5 +93,17 @@ describe('formatDraftTime', () => {
     expect(formatDraftTime(at, 'de')).toBe('14:05');
     expect(formatDraftTime(at, 'he')).toBe('14:05');
     expect(formatDraftTime(at, 'en')).toMatch(/^0?2:05\sPM$/);
+  });
+});
+
+describe('formatAge', () => {
+  const now = Date.UTC(2026, 11, 3, 12, 0, 0);
+  it('says how long ago in the UI language, never "now"', () => {
+    expect(formatAge(now, 'en', now)).toBe('1 second ago');
+    expect(formatAge(now - 30_000, 'en', now)).toBe('30 seconds ago');
+    expect(formatAge(now - 4 * 60_000, 'en', now)).toBe('4 minutes ago');
+    expect(formatAge(now - 3 * 3_600_000, 'en', now)).toBe('3 hours ago');
+    expect(formatAge(now - 2 * 86_400_000, 'en', now)).toBe('2 days ago');
+    expect(formatAge(now - 4 * 60_000, 'de', now)).toBe('vor 4 Minuten');
   });
 });

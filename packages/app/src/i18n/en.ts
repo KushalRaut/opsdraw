@@ -17,15 +17,20 @@ const en = {
     file: 'File',
     export: 'Export',
     autoLayout: 'Auto layout',
+    download: 'Download .mmd',
   },
   view: { label: 'View', canvas: 'Canvas', preview: 'Mermaid preview' },
+  canvasError: {
+    message: 'Something went wrong drawing the diagram.',
+    reload: 'Reload the canvas',
+  },
   palette: {
     search: 'Search icons…',
     shapes: 'Shapes',
     group: 'Group',
     junction: 'Junction',
     noResults: 'No icons found',
-    hint: 'Drag onto the canvas. With a node selected, click to change its icon.',
+    hint: 'Click or drag onto the canvas to add. With a node selected, click to change its icon.',
     categories: {
       compute: 'Compute',
       data: 'Data & storage',
@@ -99,7 +104,7 @@ const en = {
     changedOnDisk: 'The file changed on disk.',
     reload: 'Reload',
     keepMine: 'Keep mine',
-    discardConfirm: 'Discard unsaved changes?',
+    discardConfirm: 'Discard unsaved changes to {{name}}? The oldest is from {{age}}.',
     noEmbeddedSource: 'This image has no embedded OpsDraw diagram.',
     draftRecover: 'Recover unsaved draft from {{time}}?',
     draftDiffers: 'Draft from {{time}} differs from the file on disk.',
@@ -231,11 +236,40 @@ const en = {
     focusStatus: 'Focus mode: press Esc to show the panels again.',
     reset: 'Reset layout',
   },
+  importChoice: {
+    title: 'Import infrastructure',
+    message:
+      '{{name}} has unsaved changes. Replace its contents with the imported diagram (you can undo this), or open the import as a new document and discard the changes?',
+    replace: 'Replace',
+    openNew: 'Open as new document',
+    cancel: 'Cancel',
+  },
+  help: {
+    menu: 'Help',
+    shortcuts: 'Keyboard shortcuts',
+    docs: 'Documentation',
+    issue: 'Report a problem',
+    about: 'About OpsDraw',
+    license:
+      'Apache-2.0 · Vendor names and icons belong to their owners; OpsDraw is not affiliated with them.',
+    close: 'Close',
+  },
+  undo: {
+    deleted: 'Deleted {{name}}',
+    deletedMore: 'Deleted {{name}} and {{n}} more',
+    deletedEdge: 'Deleted a connection',
+    deletedEdges: 'Deleted {{n}} connections',
+    pasted: 'Pasted {{name}}',
+    pastedMore: 'Pasted {{name}} and {{n}} more',
+  },
   status: {
     saved: 'Saved',
     unsaved: 'Unsaved',
     unsavedDraft: 'Unsaved - draft kept in browser',
     terraformImported: 'Imported {{count}} resources',
+    downloaded: 'Downloaded {{name}}',
+    laidOut: 'Auto layout applied',
+    undo: 'Undo',
   },
 };
 

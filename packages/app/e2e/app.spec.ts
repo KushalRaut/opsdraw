@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 const SIMPLE = `architecture-beta
@@ -32,6 +32,19 @@ async function menuAction(page: Page, menu: string, item: string | RegExp) {
 
 const canvasNode = (page: Page, label: string) =>
   page.locator('.react-flow__node').filter({ hasText: label });
+
+/** Waits until an element stops moving: the view re-fits for a moment after a change. */
+async function holdsStill(locator: Locator) {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await locator.boundingBox());
+      const still = now === last;
+      last = now;
+      return still;
+    })
+    .toBe(true);
+}
 
 /** Clicks a node and waits until it shows as selected, as a person would see before typing. */
 async function selectNode(page: Page, label: string) {
@@ -182,6 +195,8 @@ test.describe('text and canvas stay in sync', () => {
     await setEditorText(page, SIMPLE);
     const node = canvasNode(page, 'Web');
     const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    // The view re-fits for a moment after the text changes; grab the node once it holds still.
+    await holdsStill(node);
     const from = (await node.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + 10);
     await page.mouse.down();
@@ -489,8 +504,14 @@ test.describe('arranging nodes', () => {
     // fitView the nodes can touch the pane edge (how close depends on the platform's fonts), so
     // zoom out first to get a margin on every side.
     const zoomOut = page.locator('.react-flow__controls-zoomout');
+    // Typing keeps the view of the sample diagram the page opened with; fit this one first.
+    const flow = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(flow.x + 8, flow.y + 8);
+    await page.keyboard.press('Shift+Digit1');
+    await holdsStill(canvasNode(page, 'Gamma'));
     await zoomOut.click();
     await zoomOut.click();
+    await holdsStill(canvasNode(page, 'Gamma'));
     const boxes = await Promise.all(
       ['Alpha', 'Beta', 'Gamma'].map(async (l) => (await canvasNode(page, l).boundingBox())!),
     );
@@ -1139,6 +1160,9 @@ test.describe('app bar, command palette and theme', () => {
 });
 
 test.describe('resizable panels', () => {
+  // A wide window, where the editor starts beside the canvas (D6); mid-sized windows start with
+  // it above the canvas, which 'default layout by window width' covers.
+  test.use({ viewport: { width: 1600, height: 900 } });
   const pane = (page: Page, id: 'palette' | 'editor' | 'inspector') => page.locator(`#pane-${id}`);
   const splitter = (page: Page, name: string) => page.getByRole('separator', { name, exact: true });
   const widthOf = async (page: Page, id: 'palette' | 'editor' | 'inspector') =>
@@ -1175,6 +1199,18 @@ test.describe('resizable panels', () => {
         );
       });
     });
+
+  /** The sample's outer group has its top-left corner inside the canvas. */
+  const cloudTopLeftInCanvas = async (page: Page) => {
+    const pane = (await page.locator('.react-flow').boundingBox())!;
+    const cloud = (await canvasNode(page, 'Cloud').first().boundingBox())!;
+    return (
+      cloud.x >= pane.x - 1 &&
+      cloud.y >= pane.y - 1 &&
+      cloud.x < pane.x + pane.width &&
+      cloud.y < pane.y + pane.height
+    );
+  };
 
   test('dragging the palette and editor splitters resizes them, and the sizes survive a reload', async ({
     page,
@@ -1431,29 +1467,36 @@ test.describe('resizable panels', () => {
     await expect.poll(() => widthOf(page, 'inspector')).toBeCloseTo(296, 0);
   });
 
-  test('the canvas still fits the diagram after its panes are resized', async ({ page }) => {
-    // The desktop app's default window size.
+  test('the canvas re-fits after its panes are resized, never below 75%', async ({ page }) => {
+    // The desktop app's default window size, with the editor moved beside the canvas.
     await page.setViewportSize({ width: 1280, height: 760 });
     await page.goto('/');
     await expect(page.locator('.react-flow__node')).toHaveCount(9);
-    await expect.poll(() => allNodesInCanvas(page)).toBe(true);
+    await editorPosition(page, 'beside');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'beside');
+    await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
     const before = (await page.locator('.react-flow').boundingBox())!.width;
+    const view = await viewTransform(page);
 
-    // A wider editor squeezes the canvas; it re-fits so nothing is cut off.
+    // A wider editor squeezes the canvas and the view re-fits. The sample no longer fits at 75%,
+    // so the view stays at 75% and keeps the top-left group in view (D7).
     await drag(page, 'Resize code editor', 120);
     await expect
       .poll(async () => (await page.locator('.react-flow').boundingBox())!.width)
       .toBeCloseTo(before - 120, 0);
-    await expect.poll(() => allNodesInCanvas(page)).toBe(true);
+    await expect.poll(() => viewTransform(page)).not.toBe(view);
+    await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
+    expect(await canvasZoom(page)).toBeGreaterThanOrEqual(0.749);
 
     // The canvas never gets narrower than 280px, however far a splitter is dragged.
     await drag(page, 'Resize code editor', 600);
     expect((await page.locator('.react-flow').boundingBox())!.width).toBeGreaterThanOrEqual(279);
-    await expect.poll(() => allNodesInCanvas(page)).toBe(true);
+    await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
+    expect(await canvasZoom(page)).toBeGreaterThanOrEqual(0.749);
 
     await page.getByRole('button', { name: 'Palette', exact: true }).click();
     await page.getByRole('button', { name: 'Properties', exact: true }).click();
-    await expect.poll(() => allNodesInCanvas(page)).toBe(true);
+    await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
   });
 
   test('narrow windows start with the properties panel as a rail', async ({ page }) => {
@@ -1606,4 +1649,1007 @@ test('wheel pans by default, zooms by preference and supports pinch in both mode
   await pane.click({ position: { x: 5, y: 5 } });
   await checkZoom(false);
   await checkZoom(true);
+});
+
+test.describe('switching between canvas and preview', () => {
+  test('keeps the canvas and the selection after a round trip through the preview', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await selectNode(page, 'Web');
+    await page.getByRole('tab', { name: 'Mermaid preview' }).click();
+    await expect(page.getByTestId('preview-svg').locator('> svg')).toBeVisible();
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await expect(canvasNode(page, 'Web')).toBeVisible();
+    await expect(canvasNode(page, 'Web')).toHaveClass(/selected/);
+    await expect(page.locator('.cm-content')).toBeVisible();
+    await expect(
+      page.locator('.inspector label', { hasText: 'Label' }).locator('input'),
+    ).toHaveValue('Web');
+    expect(errors).toEqual([]);
+  });
+
+  test('keys pressed while the preview is shown do not reach the hidden canvas', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await selectNode(page, 'Web');
+    await page.getByRole('tab', { name: 'Mermaid preview' }).click();
+    await expect(page.getByTestId('preview-svg').locator('> svg')).toBeVisible();
+    await page.keyboard.press('Delete');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(canvasNode(page, 'Web')).toHaveClass(/selected/);
+  });
+});
+
+test.describe('canvas error boundary', () => {
+  test('a crash in the canvas keeps the editor working and the canvas can be reloaded', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await page.evaluate(
+      () => ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas = true),
+    );
+    await page.keyboard.insertText('  service cache(disk)[Cache]\n');
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('Something went wrong drawing the diagram.');
+    await expect(page.locator('.react-flow')).toHaveCount(0);
+    // The rest of the app is still there and the editor still takes typing.
+    await expect(page.locator('.cm-content')).toBeVisible();
+    await page.keyboard.insertText('  service queue(server)[Queue]\n');
+    await expect(page.locator('.cm-content')).toContainText('[Queue]');
+    await page.evaluate(
+      () => ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas = false),
+    );
+    await alert.getByRole('button', { name: 'Reload the canvas' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+});
+
+const EDGES = `architecture-beta
+  service a(server)[Alpha]
+  service b(database)[Beta]
+  service c(disk)[Gamma]
+  a:R -[reads]-> L:b
+  b:B --> T:c
+  %% @pos a 40 40
+  %% @pos b 400 40
+  %% @pos c 400 320
+`;
+
+const canvasEdge = (page: Page, index: number) => page.getByTestId(`rf__edge-e${index}`);
+
+/** Screen point at `at` (0..1) along an edge's line, moved `dy` pixels down. */
+async function edgePoint(page: Page, index: number, at = 0.25, dy = 0) {
+  return canvasEdge(page, index)
+    .locator('path.react-flow__edge-path')
+    .evaluate(
+      (path: SVGPathElement, [at, dy]) => {
+        const p = path.getPointAtLength(path.getTotalLength() * at);
+        const m = path.getScreenCTM()!;
+        return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f + dy };
+      },
+      [at, dy] as const,
+    );
+}
+
+/** Clicks the middle of a connection's label, where a person would. */
+async function clickEdgeLabel(page: Page, text: string) {
+  const box = (await page
+    .locator('.react-flow__edge-textwrapper', { hasText: text })
+    .boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+const inspectorHeading = (page: Page) => page.locator('.inspector h2').first();
+
+test.describe('selecting connections', () => {
+  // The fixture's nodes are placed for the wide layout, with the editor beside the canvas.
+  test.use({ viewport: { width: 1600, height: 900 } });
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  });
+
+  test('a click on the line, or just beside it, selects the connection', async ({ page }) => {
+    // 3px beside the line is still within its 12px hit area.
+    const p = await edgePoint(page, 0, 0.25, 3);
+    await page.mouse.click(p.x, p.y);
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+
+    const q = await edgePoint(page, 1, 0.5);
+    await page.mouse.click(q.x, q.y);
+    await expect(canvasEdge(page, 1)).toHaveClass(/selected/);
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+  });
+
+  test('a click on the label selects the connection, and Delete removes it', async ({ page }) => {
+    await clickEdgeLabel(page, 'reads');
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await expect(page.locator('.cm-content')).not.toContainText('a:R -[reads]-> L:b');
+  });
+
+  test('hovering a connection highlights it', async ({ page }) => {
+    const path = canvasEdge(page, 1).locator('path.react-flow__edge-path');
+    const stroke = () => path.evaluate((el) => getComputedStyle(el).stroke);
+    const before = await stroke();
+    const p = await edgePoint(page, 1, 0.5);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(stroke).not.toBe(before);
+    await page.mouse.move(p.x + 150, p.y);
+    await expect.poll(stroke).toBe(before);
+  });
+
+  test('the selection does not stick: a node or the empty canvas replaces it', async ({ page }) => {
+    await clickEdgeLabel(page, 'reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await selectNode(page, 'Gamma');
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+    await expect(
+      page.locator('.inspector label', { hasText: 'Label' }).locator('input'),
+    ).toHaveValue('Gamma');
+
+    await clickEdgeLabel(page, 'reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+    await expect(page.locator('.inspector')).toContainText('Select a node or a connection');
+  });
+
+  test('nodes win when a marquee picks up nodes and their connection', async ({ page }) => {
+    const a = (await canvasNode(page, 'Alpha').boundingBox())!;
+    const b = (await canvasNode(page, 'Beta').boundingBox())!;
+    await page.keyboard.down('Shift');
+    await page.mouse.move(a.x - 20, a.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width + 20, b.y + b.height + 20, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+    await expect(page.locator('.inspector')).toContainText('2 selected');
+  });
+});
+
+test.describe('clicking nodes', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('a plain click on a node of a multi-selection selects only that node', async ({ page }) => {
+    await selectAllThree(page);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await canvasNode(page, 'Beta').click();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Beta')).toHaveClass(/selected/);
+  });
+
+  test('Shift, Ctrl or Meta plus click toggles a node', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await canvasNode(page, 'Beta').click({ modifiers: ['Control'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+    await canvasNode(page, 'Alpha').click({ modifiers: ['Shift'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Beta')).toHaveClass(/selected/);
+    await canvasNode(page, 'Gamma').click({ modifiers: ['Meta'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+  });
+
+  test('Shift-drag draws a marquee, and a plain click inside it selects one node', async ({
+    page,
+  }) => {
+    const pane = (await page.locator('.react-flow').boundingBox())!;
+    const nodes = await page
+      .locator('.react-flow__node')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+    const left = Math.max(pane.x + 2, Math.min(...nodes.map((b) => b.left)) - 20);
+    const top = Math.max(pane.y + 2, Math.min(...nodes.map((b) => b.top)) - 20);
+    const right = Math.max(...nodes.map((b) => b.right)) + 20;
+    const bottom = Math.max(...nodes.map((b) => b.bottom)) + 20;
+    await page.keyboard.down('Shift');
+    await page.mouse.move(left, top);
+    await page.mouse.down();
+    await page.mouse.move(right, bottom, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await canvasNode(page, 'Gamma').click();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Gamma')).toHaveClass(/selected/);
+  });
+
+  test('dragging one node of a multi-selection moves them all and keeps the selection', async ({
+    page,
+  }) => {
+    await selectAllThree(page);
+    const from = (await canvasNode(page, 'Alpha').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 40, from.y + 50, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await expect(page.locator('.cm-content')).not.toContainText('%% @pos c 120 320');
+  });
+});
+
+/** The canvas pan and zoom, as the viewport's CSS transform. */
+const viewTransform = (page: Page) =>
+  page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform);
+
+/** The canvas zoom, read from the viewport's transform. */
+const canvasZoom = (page: Page) =>
+  page
+    .locator('.react-flow__viewport')
+    .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+
+test.describe('canvas keyboard shortcuts', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('Escape clears the selection', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(page.locator('.inspector')).toContainText('Select a node or a connection');
+  });
+
+  test('Escape cancels a connection being drawn', async ({ page }) => {
+    const from = (await canvasNode(page, 'Alpha')
+      .locator('.react-flow__handle[data-handlepos="bottom"]')
+      .boundingBox())!;
+    const to = (await canvasNode(page, 'Gamma')
+      .locator('.react-flow__handle[data-handlepos="left"]')
+      .boundingBox())!;
+    await canvasNode(page, 'Alpha').hover();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await expect(page.locator('.react-flow__connection')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__connection')).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+    await expect(page.locator('.cm-content')).not.toContainText('a:B --> L:c');
+  });
+
+  test('in focus mode, Escape clears the selection first and then leaves focus mode', async ({
+    page,
+  }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('ControlOrMeta+Shift+F');
+    await expect(page.locator('#pane-editor')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(page.locator('#pane-editor')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#pane-editor')).toBeVisible();
+  });
+
+  test('Ctrl+A on the canvas selects every node, but not in the code editor', async ({ page }) => {
+    // setEditorText pressed Ctrl+A in the editor: that selected text, not nodes.
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await page.keyboard.press('ControlOrMeta+A');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await expect(page.locator('.inspector')).toContainText('3 selected');
+  });
+
+  test('Shift+0 zooms to 100%, Shift+1 fits the diagram, Shift+2 fits the selection', async ({
+    page,
+  }) => {
+    await selectNode(page, 'Gamma');
+    await page.keyboard.press('Shift+Digit0');
+    await expect.poll(() => canvasZoom(page)).toBeCloseTo(1, 2);
+
+    await page.keyboard.press('Shift+Digit2');
+    const flow = (await page.locator('.react-flow').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const b = (await canvasNode(page, 'Gamma').boundingBox())!;
+        return Math.abs(b.x + b.width / 2 - (flow.x + flow.width / 2));
+      })
+      .toBeLessThan(4);
+    const zoomed = await canvasZoom(page);
+    expect(zoomed).toBeGreaterThan(1);
+
+    await page.keyboard.press('Shift+Digit1');
+    await expect.poll(() => canvasZoom(page)).toBeLessThan(zoomed);
+    for (const label of ['Alpha', 'Beta', 'Gamma'])
+      await expect(canvasNode(page, label)).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test('shortcuts leave text fields alone', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    const label = page.locator('.inspector label', { hasText: 'Label' }).locator('input');
+    await label.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Digit1');
+    await page.keyboard.press('ControlOrMeta+A');
+    await expect(label).toHaveValue('Alpha!');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+  });
+});
+
+test.describe('re-fitting the view', () => {
+  const transform = (page: Page) =>
+    page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform);
+
+  test('clicks and key presses keep the re-fit on pane changes; panning ends it', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    let before = await transform(page);
+    await page.getByRole('button', { name: 'Palette', exact: true }).click();
+    await expect.poll(() => transform(page)).not.toBe(before);
+
+    // Panning by hand moves the view: from now on the canvas keeps it.
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.move(pane.x + 20, pane.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(pane.x + 80, pane.y + 60, { steps: 6 });
+    await page.mouse.up();
+    before = await transform(page);
+    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await expect(page.locator('#pane-inspector')).toBeHidden();
+    await page.waitForTimeout(300);
+    expect(await transform(page)).toBe(before);
+  });
+});
+
+const TERRAFORM = {
+  name: 'main.tf',
+  mimeType: 'text/plain',
+  buffer: Buffer.from(`
+    resource "aws_vpc" "main" {}
+    resource "aws_subnet" "app" { vpc_id = aws_vpc.main.id }
+    resource "aws_instance" "api" { subnet_id = aws_subnet.app.id }
+    resource "aws_db_instance" "orders" { subnet = aws_subnet.app.id }
+    resource "aws_lb" "public" { target = aws_instance.api.id }
+  `),
+};
+
+const notice = (page: Page) => page.locator('.status-notice');
+
+test.describe('importing over unsaved changes', () => {
+  test.beforeEach(async ({ page }) => {
+    // The <input type=file> path, so Playwright can choose files.
+    await page.addInitScript(() => {
+      delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    });
+  });
+
+  test('asks first, and Cancel leaves the document alone', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    let chooserOpened = false;
+    page.on('filechooser', () => (chooserOpened = true));
+    await menuAction(page, 'File', /Import infrastructure/);
+    const dialog = page.getByRole('dialog', { name: 'Import infrastructure' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('untitled.mmd has unsaved changes');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    expect(chooserOpened).toBe(false);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    // Escape cancels too.
+    await menuAction(page, 'File', /Import infrastructure/);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(chooserOpened).toBe(false);
+  });
+
+  test('Replace imports into this document, and Undo brings the old contents back', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await menuAction(page, 'File', /Import infrastructure/);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
+    await (await chooser).setFiles(TERRAFORM);
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(page.locator('.file-name')).toHaveText('untitled.mmd');
+    await expect(notice(page)).toContainText('Imported 5 resources');
+    await notice(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(page.locator('.cm-content')).toContainText('service db(database)[Orders DB]');
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test('Open as new document leaves the file and starts an untitled one', async ({ page }) => {
+    await page.goto('/');
+    const open = page.waitForEvent('filechooser');
+    await menuAction(page, 'File', 'Open…');
+    await (
+      await open
+    ).setFiles({ name: 'plain.mmd', mimeType: 'text/plain', buffer: Buffer.from(SIMPLE) });
+    await expect(page.locator('.file-name')).toHaveText('plain.mmd');
+    await setEditorText(page, SIMPLE.replace('[Web]', '[Web app]'));
+    await expect(page).toHaveTitle(/^• plain\.mmd/);
+
+    await menuAction(page, 'File', /Import infrastructure/);
+    const dialog = page.getByRole('dialog', { name: 'Import infrastructure' });
+    await expect(dialog).toContainText('plain.mmd has unsaved changes');
+    const chooser = page.waitForEvent('filechooser');
+    await dialog.getByRole('button', { name: 'Open as new document' }).click();
+    await (await chooser).setFiles(TERRAFORM);
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(page.locator('.file-name')).toHaveText('untitled.mmd');
+    await expect(page).toHaveTitle(/^• untitled\.mmd/);
+    // A new document: nothing to undo back into the old one.
+    await expect(notice(page)).toContainText('Imported 5 resources');
+    await expect(notice(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  });
+
+  test('with no unsaved changes it imports straight away', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.cm-content')).toContainText('%% @pos api');
+    const chooser = page.waitForEvent('filechooser');
+    await menuAction(page, 'File', /Import infrastructure/);
+    await (await chooser).setFiles(TERRAFORM);
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});
+
+test.describe('undo messages', () => {
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('deleting a group says what went, and Undo restores it', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await canvasNode(page, 'VPC').locator('.arch-group-title').click();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.react-flow__node')).toHaveCount(0);
+    await expect(notice(page)).toContainText('Deleted VPC and 2 more');
+    await notice(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test('deleting from the inspector is announced too', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await selectNode(page, 'Web');
+    await page.locator('.inspector').getByRole('button', { name: 'Delete' }).click();
+    await expect(notice(page)).toContainText('Deleted Web');
+    await notice(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('auto layout can be undone from its message', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    const before = await editorDoc(page);
+    await page.getByRole('button', { name: 'Auto layout ↓' }).click();
+    await expect(notice(page)).toContainText('Auto layout applied');
+    await expect.poll(() => editorDoc(page)).not.toBe(before);
+    await notice(page).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => editorDoc(page)).toBe(before);
+  });
+
+  test('paste can be undone from its message', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('ControlOrMeta+C');
+    await page.keyboard.press('ControlOrMeta+V');
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(notice(page)).toContainText('Pasted Alpha');
+    await notice(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('a later edit retires the Undo button, so it never undoes something else', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Delete');
+    await expect(notice(page)).toContainText('Deleted Alpha');
+    await selectNode(page, 'Beta');
+    await page.keyboard.press('ArrowRight');
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test('messages fade after 6 seconds, unless pointed at; the save state stays', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Delete');
+    await expect(notice(page)).toContainText('Deleted Alpha');
+    await expect(page.getByRole('status')).toContainText('Unsaved');
+    await page.waitForTimeout(4000);
+    await expect(notice(page)).toBeVisible();
+    await expect(notice(page)).toHaveCount(0, { timeout: 4000 });
+    await expect(page.getByRole('status')).toContainText('Unsaved');
+
+    // Pointing at a message keeps it.
+    await selectNode(page, 'Beta');
+    await page.keyboard.press('Delete');
+    await notice(page).hover();
+    await page.waitForTimeout(7000);
+    await expect(notice(page)).toContainText('Deleted Beta');
+    await page.mouse.move(10, 10);
+    await expect(notice(page)).toHaveCount(0, { timeout: 8000 });
+  });
+});
+
+test.describe('default layout by window width', () => {
+  const editorBox = (page: Page) => page.locator('#pane-editor').boundingBox();
+
+  test('mid-sized windows start with the editor above the canvas at about a third', async ({
+    page,
+  }) => {
+    // The suite's default viewport, 1440x900.
+    await page.goto('/');
+    await expect(page.locator('.react-flow__node')).toHaveCount(9);
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'above');
+    const workspace = (await page.locator('.workspace').boundingBox())!;
+    const editor = (await editorBox(page))!;
+    const stage = (await page.locator('.stage').boundingBox())!;
+    expect(editor.height / workspace.height).toBeCloseTo(0.35, 1);
+    expect(editor.y + editor.height).toBeLessThanOrEqual(stage.y + 1);
+    expect(editor.width).toBeCloseTo(stage.width, 0);
+    // The canvas gets the whole width between palette and properties.
+    expect((await page.locator('#pane-palette').boundingBox())!.width).toBeCloseTo(224, 0);
+    expect((await page.locator('#pane-inspector').boundingBox())!.width).toBeCloseTo(256, 0);
+    expect(stage.width).toBeGreaterThan(900);
+    await expect(
+      (await openMenu(page, 'View')).getByRole('menuitemradio', {
+        name: 'Code editor above the canvas',
+      }),
+    ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('wide and narrow windows keep the editor beside the canvas', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'beside');
+    expect((await editorBox(page))!.width).toBeCloseTo(360, 0);
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'beside');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'above');
+  });
+
+  test('once the user changes the layout it is stored and wins over the window size', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'above');
+    const height = Math.round((await editorBox(page))!.height);
+    const row = page.getByRole('separator', { name: 'Resize code editor', exact: true });
+    await row.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(row).toHaveAttribute('aria-valuenow', String(height + 16));
+
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.reload();
+    await expect(page.locator('.react-flow__node')).toHaveCount(9);
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'above');
+    expect((await editorBox(page))!.height).toBeCloseTo(height + 16, 0);
+
+    // Reset layout goes back to following the window.
+    await menuAction(page, 'View', 'Reset layout');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'beside');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'above');
+  });
+});
+
+test.describe('narrow windows', () => {
+  test.use({ viewport: { width: 1000, height: 700 } });
+  const inspector = (page: Page) => page.locator('#pane-inspector');
+
+  test('the properties panel opens on selection and closes when it clears', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await expect(inspector(page)).toBeHidden();
+    await selectNode(page, 'Alpha');
+    await expect(inspector(page)).toBeVisible();
+    await expect(page.locator('.inspector').getByLabel('Label')).toHaveValue('Alpha');
+    await page.keyboard.press('Escape');
+    await expect(inspector(page)).toBeHidden();
+    // Nothing of this is stored.
+    expect(await page.evaluate(() => localStorage.getItem('opsdraw:layout'))).toBeNull();
+  });
+
+  test('opened by hand, the panel stays open when the selection clears', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await page.getByRole('button', { name: 'Show properties' }).click();
+    await expect(inspector(page)).toBeVisible();
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(inspector(page)).toBeVisible();
+  });
+
+  test('controls whose text is hidden get a tooltip', async ({ page }) => {
+    const tooltip = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => getComputedStyle(el, '::after').content);
+    await page.goto('/');
+    const trigger = page.getByRole('button', { name: 'Search commands' });
+    await expect(trigger.locator('.command-trigger-label')).toBeHidden();
+    await trigger.hover();
+    await expect.poll(() => tooltip('.command-trigger')).toContain('Search commands');
+
+    // In a narrow stage the view tabs keep only their icons.
+    await page.getByRole('button', { name: 'Palette', exact: true }).click();
+    await page.setViewportSize({ width: 800, height: 700 });
+    const tab = page.getByRole('tab', { name: 'Mermaid preview' });
+    await expect(tab.locator('.tab-label')).toHaveCSS('position', 'absolute');
+    await tab.hover();
+    await expect.poll(() => tooltip('[role=tab]:hover')).toContain('Mermaid preview');
+
+    // With room for the text, no tooltip.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await trigger.hover();
+    await expect.poll(() => tooltip('.command-trigger')).toBe('none');
+  });
+});
+
+test.describe('fitting large diagrams', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker;
+    });
+  });
+
+  const SPREAD = `architecture-beta
+  group left(cloud)[Left side]
+  group right(cloud)[Right side]
+  service a(server)[Alpha] in left
+  service b(database)[Beta] in right
+  %% @pos left 40 40 320 220
+  %% @pos a 120 80
+  %% @pos right 3600 1800 320 220
+  %% @pos b 120 80
+`;
+
+  async function openText(page: Page, name: string, text: string) {
+    const chooser = page.waitForEvent('filechooser');
+    await menuAction(page, 'File', 'Open…');
+    await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await expect(page.locator('.file-name')).toHaveText(name);
+  }
+
+  test('never zooms below 75%; a diagram too big is centred on its top-left group', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('.cm-content')).toContainText('%% @pos api');
+    await openText(page, 'spread.mmd', SPREAD);
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect.poll(() => canvasZoom(page)).toBeCloseTo(0.75, 2);
+    const flow = (await page.locator('.react-flow').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const g = (await canvasNode(page, 'Left side').boundingBox())!;
+        return Math.max(
+          Math.abs(g.x + g.width / 2 - (flow.x + flow.width / 2)),
+          Math.abs(g.y + g.height / 2 - (flow.y + flow.height / 2)),
+        );
+      })
+      .toBeLessThan(4);
+    await expect(canvasNode(page, 'Right side')).not.toBeInViewport();
+
+    // Shift+1 fits the same way.
+    await canvasNode(page, 'Alpha').click();
+    await page.keyboard.press('Shift+Digit0');
+    await expect.poll(() => canvasZoom(page)).toBeCloseTo(1, 2);
+    await page.keyboard.press('Shift+Digit1');
+    await expect.poll(() => canvasZoom(page)).toBeCloseTo(0.75, 2);
+  });
+
+  test('a diagram that fits is fitted as before', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.cm-content')).toContainText('%% @pos api');
+    await openText(page, 'simple.mmd', SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect.poll(() => canvasZoom(page)).toBeGreaterThan(0.75);
+    for (const label of ['VPC', 'Web', 'Orders DB'])
+      await expect(canvasNode(page, label).first()).toBeInViewport({ ratio: 0.99 });
+  });
+});
+
+test.describe('adding from the palette', () => {
+  const tile = (page: Page, title: string) => page.locator(`.palette .tile[title="${title}"]`);
+
+  test('a click with nothing selected adds the node in the middle of the view', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await tile(page, 'Firewall').hover();
+    await expect(tile(page, 'Firewall').locator('.tile-plus')).toHaveCSS('opacity', '1');
+    await tile(page, 'Firewall').click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect.poll(() => editorDoc(page)).toContain('[Firewall]');
+    const added = canvasNode(page, 'Firewall');
+    await expect(added).toHaveClass(/selected/);
+    const flow = (await page.locator('.react-flow').boundingBox())!;
+    const box = (await added.boundingBox())!;
+    // On the 8px grid, so within a few pixels of the centre.
+    expect(Math.abs(box.x + box.width / 2 - (flow.x + flow.width / 2))).toBeLessThan(12);
+    expect(Math.abs(box.y + box.height / 2 - (flow.y + flow.height / 2))).toBeLessThan(12);
+
+    // Shapes add too.
+    await page.keyboard.press('Escape');
+    await tile(page, 'Group').click();
+    await expect(page.locator('.react-flow__node.react-flow__node-group')).toHaveCount(1);
+  });
+
+  test('with a node selected, a click changes its icon instead', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await selectNode(page, 'Alpha');
+    await expect(tile(page, 'Firewall').locator('.tile-plus')).toHaveCount(0);
+    await tile(page, 'Firewall').click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect.poll(() => editorDoc(page)).not.toContain('service a(server)');
+  });
+});
+
+test.describe('saving by download', () => {
+  test.beforeEach(async ({ page }) => {
+    // A browser without the File System Access API (Firefox, Safari).
+    await page.addInitScript(() => {
+      delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker;
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    });
+  });
+
+  test('Save is labelled Download .mmd, and the status says what was downloaded', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    const file = await openMenu(page, 'File');
+    await expect(file.getByRole('menuitem')).toHaveText([
+      'New',
+      /Open…/,
+      /Download \.mmd/,
+      /Save as…/,
+      'Import infrastructure…',
+    ]);
+    const download = page.waitForEvent('download');
+    await file.getByRole('menuitem', { name: /Download \.mmd/ }).click();
+    expect((await download).suggestedFilename()).toBe('untitled.mmd');
+    await expect(page.getByRole('status')).toContainText('Downloaded untitled.mmd');
+    await expect(page.getByRole('status')).not.toContainText('Saved');
+  });
+
+  test('the discard question names the file and the age of the changes', async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page).toHaveTitle(/^• /);
+    const asked = new Promise<string>((resolve) =>
+      page.once('dialog', (d) => {
+        resolve(d.message());
+        void d.dismiss();
+      }),
+    );
+    await menuAction(page, 'File', 'New');
+    expect(await asked).toMatch(
+      /^Discard unsaved changes to untitled\.mmd\? The oldest is from \d+ seconds? ago\.$/,
+    );
+    // Dismissed: the work stays.
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+});
+
+test.describe('Help menu', () => {
+  test('links to the shortcuts, the docs and the issue tracker', async ({ page, context }) => {
+    // Answer the GitHub pages locally; the test checks where the links go, not GitHub.
+    await context.route('https://github.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>stub</title>' }),
+    );
+    await page.goto('/');
+    const help = await openMenu(page, 'Help');
+    await expect(help.getByRole('menuitem')).toHaveText([
+      'Keyboard shortcuts',
+      'Documentation',
+      'Report a problem',
+      'About OpsDraw',
+    ]);
+    for (const [item, url] of [
+      ['Keyboard shortcuts', 'https://github.com/eran132/opsdraw#keyboard-shortcuts'],
+      ['Documentation', 'https://github.com/eran132/opsdraw#readme'],
+      ['Report a problem', 'https://github.com/eran132/opsdraw/issues/new'],
+    ] as const) {
+      const opened = context.waitForEvent('page');
+      await menuAction(page, 'Help', item);
+      const tab = await opened;
+      await tab.waitForLoadState();
+      expect(tab.url()).toBe(url);
+      await tab.close();
+    }
+  });
+
+  test('About shows the license line, which is no longer in the status bar', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.statusbar')).not.toContainText('Apache-2.0');
+    await menuAction(page, 'Help', 'About OpsDraw');
+    const about = page.getByRole('dialog', { name: /OpsDraw/ });
+    await expect(about).toContainText('Apache-2.0');
+    await expect(about).toContainText('not affiliated');
+    await about.getByRole('button', { name: 'Close' }).click();
+    await expect(about).toBeHidden();
+  });
+});
+
+test.describe('editing labels in place', () => {
+  // The fixture's nodes are placed for the wide layout, with the editor beside the canvas.
+  test.use({ viewport: { width: 1600, height: 900 } });
+  const field = (page: Page) => page.locator('.react-flow .label-input');
+  const inspectorLabel = (page: Page) =>
+    page.locator('.inspector label', { hasText: 'Label' }).locator('input');
+  const code = (page: Page) => page.locator('.cm-content');
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  });
+
+  test('double-click a node, type and press Enter: one undo step', async ({ page }) => {
+    await canvasNode(page, 'Alpha').dblclick();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('Alpha');
+    // The whole label is selected, so typing replaces it; the inspector follows as it is typed.
+    await page.keyboard.type('Gateway');
+    await expect(inspectorLabel(page)).toHaveValue('Gateway');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+    await page.keyboard.press('Enter');
+    await expect(field(page)).toHaveCount(0);
+    await expect(canvasNode(page, 'Gateway')).toHaveClass(/selected/);
+    await expect(code(page)).toContainText('service a(server)[Gateway]');
+    await expect(code(page)).toContainText('service b(database)[Beta]');
+    await page.keyboard.press('ControlOrMeta+Z');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+  });
+
+  test('Escape cancels the edit and keeps the selection', async ({ page }) => {
+    await canvasNode(page, 'Alpha').dblclick();
+    await page.keyboard.type('Nope');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect(canvasNode(page, 'Alpha')).toHaveClass(/selected/);
+    await expect(inspectorLabel(page)).toHaveValue('Alpha');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+    // The next Escape clears the selection.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+  });
+
+  test('a click outside commits the edit', async ({ page }) => {
+    await canvasNode(page, 'Beta').dblclick();
+    await page.keyboard.type('  Users DB  ');
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await expect(field(page)).toHaveCount(0);
+    // Trimmed, as the file keeps it.
+    await expect(code(page)).toContainText('service b(database)[Users DB]');
+  });
+
+  test('double-click a connection label to edit it', async ({ page }) => {
+    const box = (await page
+      .locator('.react-flow__edge-textwrapper', { hasText: 'reads' })
+      .boundingBox())!;
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(page)).toHaveValue('reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await page.keyboard.type('writes');
+    await expect(inspectorLabel(page)).toHaveValue('writes');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('a:R -[writes]-> L:b');
+    await expect(code(page)).toContainText('b:B --> T:c');
+    await expect(
+      page.locator('.react-flow__edge-textwrapper', { hasText: 'writes' }),
+    ).toBeVisible();
+  });
+
+  test('double-click a connection without a label to add one', async ({ page }) => {
+    const p = await edgePoint(page, 1, 0.5);
+    await page.mouse.dblclick(p.x, p.y);
+    await expect(field(page)).toHaveValue('');
+    await page.keyboard.type('stores');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('b:B -[stores]-> T:c');
+    await expect(code(page)).toContainText('a:R -[reads]-> L:b');
+  });
+
+  test('F2 or Enter on the selection starts editing', async ({ page }) => {
+    await selectNode(page, 'Beta');
+    await page.keyboard.press('F2');
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('Cache');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('service b(database)[Cache]');
+
+    await clickEdgeLabel(page, 'reads');
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await page.keyboard.press('Enter');
+    await expect(field(page)).toHaveValue('reads');
+    // Emptying a connection's label takes it off.
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('a:R --> L:b');
+  });
+
+  test('keys typed in the field stay in it', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('F2');
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Digit1');
+    await expect(field(page)).toHaveValue('Alp!');
+    await page.waitForTimeout(500); // longer than an arrow-key nudge takes to be written
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(code(page)).toContainText('%% @pos a 40 40');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('service a(server)[Alp!]');
+    await expect(code(page)).toContainText('%% @pos a 40 40');
+  });
+
+  test('double-click a group to edit its title', async ({ page }) => {
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await page.locator('.arch-group-title').dblclick();
+    await expect(field(page)).toHaveValue('VPC');
+    await page.keyboard.type('Network');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('group vpc(cloud)[Network]');
+    await expect(page.locator('.arch-group-title')).toHaveText('Network');
+  });
 });

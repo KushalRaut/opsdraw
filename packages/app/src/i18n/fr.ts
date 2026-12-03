@@ -19,15 +19,20 @@ const fr: Messages = {
     file: 'Fichier',
     export: 'Exporter',
     autoLayout: 'Disposition auto',
+    download: 'Télécharger le .mmd',
   },
   view: { label: 'Vue', canvas: 'Canevas', preview: 'Aperçu Mermaid' },
+  canvasError: {
+    message: 'Un problème est survenu lors du dessin du diagramme.',
+    reload: 'Recharger le canevas',
+  },
   palette: {
     search: 'Rechercher des icônes…',
     shapes: 'Formes',
     group: 'Groupe',
     junction: 'Jonction',
     noResults: 'Aucune icône trouvée',
-    hint: 'Faites glisser sur le canevas. Avec un nœud sélectionné, cliquez pour changer son icône.',
+    hint: 'Cliquez ou faites glisser sur le canevas pour ajouter. Avec un nœud sélectionné, cliquez pour changer son icône.',
     categories: {
       compute: 'Calcul',
       data: 'Données et stockage',
@@ -103,7 +108,8 @@ const fr: Messages = {
     changedOnDisk: 'Le fichier a été modifié sur le disque.',
     reload: 'Recharger',
     keepMine: 'Garder ma version',
-    discardConfirm: 'Abandonner les modifications non enregistrées ?',
+    discardConfirm:
+      'Abandonner les modifications non enregistrées de {{name}} ? La première a été faite {{age}}.',
     noEmbeddedSource: 'Cette image ne contient pas de diagramme OpsDraw intégré.',
     draftRecover: 'Récupérer le brouillon non enregistré de {{time}} ?',
     draftDiffers: 'Le brouillon de {{time}} diffère du fichier sur le disque.',
@@ -243,11 +249,40 @@ const fr: Messages = {
     focusStatus: 'Mode concentration : appuyez sur Échap pour réafficher les panneaux.',
     reset: 'Réinitialiser la disposition',
   },
+  importChoice: {
+    title: 'Importer une infrastructure',
+    message:
+      '{{name}} contient des modifications non enregistrées. Remplacer son contenu par le diagramme importé (vous pourrez annuler), ou ouvrir l’import comme nouveau document et abandonner les modifications ?',
+    replace: 'Remplacer',
+    openNew: 'Ouvrir comme nouveau document',
+    cancel: 'Annuler',
+  },
+  help: {
+    menu: 'Aide',
+    shortcuts: 'Raccourcis clavier',
+    docs: 'Documentation',
+    issue: 'Signaler un problème',
+    about: 'À propos d’OpsDraw',
+    license:
+      'Apache-2.0 · Les noms et icônes des fournisseurs appartiennent à leurs propriétaires ; OpsDraw n’est pas affilié à eux.',
+    close: 'Fermer',
+  },
+  undo: {
+    deleted: '{{name}} supprimé',
+    deletedMore: '{{name}} et {{n}} autres supprimés',
+    deletedEdge: 'Connexion supprimée',
+    deletedEdges: '{{n}} connexions supprimées',
+    pasted: '{{name}} collé',
+    pastedMore: '{{name}} et {{n}} autres collés',
+  },
   status: {
     saved: 'Enregistré',
     unsaved: 'Non enregistré',
     unsavedDraft: 'Non enregistré - brouillon conservé dans le navigateur',
     terraformImported: '{{count}} ressources importées',
+    downloaded: '{{name}} téléchargé',
+    laidOut: 'Disposition automatique appliquée',
+    undo: 'Annuler',
   },
 };
 

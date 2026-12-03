@@ -1266,11 +1266,58 @@ input[aria-invalid='true'] {
   }
 }
 
+/* The canvas and the preview share this box; the preview covers the canvas, which stays mounted. */
+.stage-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .canvas,
 .preview,
 .preview-wrap {
   flex: 1;
   min-height: 0;
+}
+
+.stage-body > .preview-wrap {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+/* Hidden, not unmounted: it keeps its size, so the view needs no re-fit when it comes back. */
+.canvas[data-active='false'] {
+  visibility: hidden;
+}
+
+.stage-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
+}
+
+/* No box over a marquee selection: it would swallow a click meant for one node inside it.
+   Dragging any selected node still moves them all. */
+.canvas .react-flow__nodesselection {
+  display: none;
+}
+
+/* Connections: highlight on hover, so it is clear a click will select them. */
+.canvas .react-flow__edge:not(.selected):hover .react-flow__edge-path {
+  stroke: var(--accent);
+}
+
+.canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .canvas:focus {
@@ -1667,4 +1714,138 @@ input[aria-invalid='true'] {
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---------- Status messages, Help and compact tooltips ---------- */
+
+.status-text {
+  min-width: 0;
+}
+
+.status-notice {
+  animation: notice-in var(--duration) var(--ease-out);
+  transition: opacity 300ms var(--ease-out);
+}
+
+.status-notice.leaving {
+  opacity: 0;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A button that reads as a link, for actions inside a line of text (status bar Undo). */
+button.link-button {
+  min-height: 0;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.link-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.dialog-sm {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.about-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Palette tiles that add a node on click show a "+" on hover. */
+.tile {
+  position: relative;
+}
+
+.tile-plus {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+  pointer-events: none;
+}
+
+.tile-adds:hover .tile-plus,
+.tile-adds:focus-visible .tile-plus {
+  opacity: 1;
+}
+
+/*
+ * Controls whose text label can be hidden carry a tooltip for that case only: it stays off while
+ * the label shows (below), and comes on where the label is hidden.
+ */
+.compact-tip[data-tooltip]:hover::after,
+.compact-tip[data-tooltip]:focus-visible::after {
+  content: none;
+}
+
+@container (max-width: 420px) {
+  .tabs .compact-tip[data-tooltip]:hover::after,
+  .tabs .compact-tip[data-tooltip]:focus-visible::after {
+    content: attr(data-tooltip);
+  }
+}
+
+@media (max-width: 1360px) {
+  .command-trigger.compact-tip[data-tooltip]:hover::after,
+  .command-trigger.compact-tip[data-tooltip]:focus-visible::after {
+    content: attr(data-tooltip);
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    transform: none;
+  }
+}
+
+/* In-place label editing (double-click, F2 or Enter on a node or connection). */
+.label-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+  text-align: center;
+}
+
+.arch-group-title .label-input {
+  width: auto;
+  flex: 1;
+  max-width: 280px;
+  text-align: start;
+}
+
+.edge-label-editor {
+  position: absolute;
+  pointer-events: all;
+  z-index: 10;
+}
+
+.edge-label-editor .label-input {
+  width: 160px;
+  font-size: var(--text-xs);
 }
