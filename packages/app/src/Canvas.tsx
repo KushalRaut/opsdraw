@@ -501,11 +501,17 @@ export function Canvas({
     [onSelect],
   );
 
-  /** A plain click on a node of a multi-selection selects only that node. */
+  /** A plain click selects only that node, also when it was part of a multi-selection. */
   const onNodeClick = useCallback(
     (e: React.MouseEvent, node: ArchFlowNode) => {
       if (e.shiftKey || e.ctrlKey || e.metaKey) return;
-      if (selectedNodeIds(selectionRef.current).length > 1) onSelect({ type: 'node', id: node.id });
+      // Report the click now rather than wait for onSelectionChange, which React Flow sends from
+      // an effect: a key pressed in between (Escape, F2) would find nothing selected, and a
+      // rebuild in between would undo the selection.
+      const next: Selection = { type: 'node', id: node.id };
+      if (sameSelection(next, selectionRef.current)) return;
+      selectionRef.current = next;
+      onSelect(next);
     },
     [onSelect],
   );
