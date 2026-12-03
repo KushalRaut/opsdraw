@@ -19,6 +19,10 @@ const en = {
     autoLayout: 'Auto layout',
   },
   view: { label: 'View', canvas: 'Canvas', preview: 'Mermaid preview' },
+  canvasError: {
+    message: 'Something went wrong drawing the diagram.',
+    reload: 'Reload the canvas',
+  },
   palette: {
     search: 'Search icons…',
     shapes: 'Shapes',

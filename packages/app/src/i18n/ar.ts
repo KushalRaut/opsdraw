@@ -21,6 +21,7 @@ const ar: Messages = {
     autoLayout: 'تخطيط تلقائي',
   },
   view: { label: 'العرض', canvas: 'لوحة الرسم', preview: 'معاينة Mermaid' },
+  canvasError: { message: 'حدث خطأ أثناء رسم المخطط.', reload: 'إعادة تحميل لوحة الرسم' },
   palette: {
     search: 'البحث عن أيقونات…',
     shapes: 'الأشكال',

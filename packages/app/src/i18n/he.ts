@@ -21,6 +21,7 @@ const he: Messages = {
     autoLayout: 'פריסה אוטומטית',
   },
   view: { label: 'תצוגה', canvas: 'קנבס', preview: 'תצוגה מקדימה של Mermaid' },
+  canvasError: { message: 'משהו השתבש בציור התרשים.', reload: 'טעינה מחדש של הקנבס' },
   palette: {
     search: 'חיפוש אייקונים…',
     shapes: 'צורות',

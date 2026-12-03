@@ -21,6 +21,10 @@ const de: Messages = {
     autoLayout: 'Auto-Layout',
   },
   view: { label: 'Ansicht', canvas: 'Zeichenfläche', preview: 'Mermaid-Vorschau' },
+  canvasError: {
+    message: 'Beim Zeichnen des Diagramms ist etwas schiefgelaufen.',
+    reload: 'Zeichenfläche neu laden',
+  },
   palette: {
     search: 'Icons suchen…',
     shapes: 'Formen',

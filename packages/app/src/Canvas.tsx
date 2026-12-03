@@ -40,10 +40,20 @@ export type Selection =
 export const selectedNodeIds = (s: Selection): string[] =>
   s?.type === 'node' ? [s.id] : s?.type === 'nodes' ? s.ids : [];
 
+/** True when two selections pick the same things, whatever their order or shape. */
+export function sameSelection(a: Selection, b: Selection): boolean {
+  if (a?.type === 'edge' || b?.type === 'edge')
+    return a?.type === 'edge' && b?.type === 'edge' && a.index === b.index;
+  const x = selectedNodeIds(a);
+  const y = new Set(selectedNodeIds(b));
+  return x.length === y.size && x.every((id) => y.has(id));
+}
+
 /** Diagrams bigger than this only draw what is in view. */
 export const LARGE_DIAGRAM = 200;
 
 const NUDGE_COMMIT_MS = 400;
+const DELETE_KEYS = ['Delete', 'Backspace'];
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -70,6 +80,8 @@ interface Props {
   /** Changes when a new document is loaded, to re-fit the view. */
   fitKey: number;
   onEditLabel(): void;
+  /** False while another view (the Mermaid preview) covers the canvas: it ignores keys then. */
+  active?: boolean;
 }
 
 function depthOf(d: Diagram, n: ArchNode, byId?: Map<string, ArchNode>): number {
@@ -132,7 +144,18 @@ type CanvasKeyEvent = Pick<
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
 > & { target: EventTarget | null };
 
-export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditLabel }: Props) {
+export function Canvas({
+  diagram,
+  onChange,
+  selection,
+  onSelect,
+  fitKey,
+  onEditLabel,
+  active = true,
+}: Props) {
+  // Lets the e2e suite check the error boundary around the stage.
+  if ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas)
+    throw new Error('Canvas crash requested for testing');
   const rf = useReactFlow<ArchFlowNode>();
   const theme = useTheme().resolved;
   const selectedKey = selectedNodeIds(selection).join('\n');
@@ -148,6 +171,8 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   const container = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     setNodes(toFlowNodes(diagram, new Set(selectedKey ? selectedKey.split('\n') : [])));
@@ -308,11 +333,17 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
 
   const onSelectionChange = useCallback(
     ({ nodes: ns, edges: es }: OnSelectionChangeParams) => {
-      if (ns.length > 1) onSelect({ type: 'nodes', ids: ns.map((n) => n.id) });
-      else if (ns.length === 1 && !es.length) onSelect({ type: 'node', id: ns[0]!.id });
+      let next: Selection;
+      if (ns.length > 1) next = { type: 'nodes', ids: ns.map((n) => n.id) };
+      else if (ns.length === 1 && !es.length) next = { type: 'node', id: ns[0]!.id };
       else if (es.length === 1 && !ns.length)
-        onSelect({ type: 'edge', index: Number(es[0]!.id.slice(1)) });
-      else if (!ns.length && !es.length) onSelect(null);
+        next = { type: 'edge', index: Number(es[0]!.id.slice(1)) };
+      else if (!ns.length && !es.length) next = null;
+      else return;
+      // The canvas reports again whenever its nodes are rebuilt; passing an unchanged selection
+      // back up would rebuild them once more, without end.
+      if (sameSelection(next, selectionRef.current)) return;
+      onSelect(next);
     },
     [onSelect],
   );
@@ -491,9 +522,9 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
   // pointer is over it. Inputs and the code editor keep their own keys (focus is not on body).
   useEffect(() => {
     const onWindowKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const active = document.activeElement;
-      if (active && active !== document.body) return;
+      if (e.defaultPrevented || !activeRef.current) return;
+      const focused = document.activeElement;
+      if (focused && focused !== document.body) return;
       const hasSelection = nodesRef.current.some((n) => n.selected);
       if (!hasSelection && !pointer.current) return;
       onKeyDown(e);
@@ -508,6 +539,9 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
       <div
         ref={container}
         className="canvas"
+        data-active={active}
+        // Hidden behind the preview: out of the tab order and the accessibility tree.
+        inert={!active}
         dir="ltr"
         // Focusable so arrow keys reach it after a click on the empty pane, not only on a node.
         tabIndex={-1}
@@ -548,7 +582,8 @@ export function Canvas({ diagram, onChange, selection, onSelect, fitKey, onEditL
           onSelectionChange={onSelectionChange}
           onNodeDoubleClick={onEditLabel}
           connectionMode={ConnectionMode.Loose}
-          deleteKeyCode={['Delete', 'Backspace']}
+          // React Flow listens for Delete on the whole document; not while the canvas is hidden.
+          deleteKeyCode={active ? DELETE_KEYS : null}
           multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
           // Arrow keys are handled above, in grid steps and as one undoable change.
           disableKeyboardA11y

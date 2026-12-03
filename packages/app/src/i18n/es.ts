@@ -21,6 +21,7 @@ const es: Messages = {
     autoLayout: 'Diseño automático',
   },
   view: { label: 'Vista', canvas: 'Lienzo', preview: 'Vista previa de Mermaid' },
+  canvasError: { message: 'Algo salió mal al dibujar el diagrama.', reload: 'Recargar el lienzo' },
   palette: {
     search: 'Buscar iconos…',
     shapes: 'Formas',

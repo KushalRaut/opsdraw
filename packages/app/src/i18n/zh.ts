@@ -21,6 +21,7 @@ const zh: Messages = {
     autoLayout: '自动布局',
   },
   view: { label: '视图', canvas: '画布', preview: 'Mermaid 预览' },
+  canvasError: { message: '绘制图表时出错。', reload: '重新加载画布' },
   palette: {
     search: '搜索图标…',
     shapes: '形状',

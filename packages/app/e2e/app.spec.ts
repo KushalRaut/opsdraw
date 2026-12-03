@@ -1562,3 +1562,69 @@ test.describe('drafts', () => {
     });
   });
 });
+
+test.describe('switching between canvas and preview', () => {
+  test('keeps the canvas and the selection after a round trip through the preview', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await selectNode(page, 'Web');
+    await page.getByRole('tab', { name: 'Mermaid preview' }).click();
+    await expect(page.getByTestId('preview-svg').locator('> svg')).toBeVisible();
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await expect(canvasNode(page, 'Web')).toBeVisible();
+    await expect(canvasNode(page, 'Web')).toHaveClass(/selected/);
+    await expect(page.locator('.cm-content')).toBeVisible();
+    await expect(
+      page.locator('.inspector label', { hasText: 'Label' }).locator('input'),
+    ).toHaveValue('Web');
+    expect(errors).toEqual([]);
+  });
+
+  test('keys pressed while the preview is shown do not reach the hidden canvas', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await selectNode(page, 'Web');
+    await page.getByRole('tab', { name: 'Mermaid preview' }).click();
+    await expect(page.getByTestId('preview-svg').locator('> svg')).toBeVisible();
+    await page.keyboard.press('Delete');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(canvasNode(page, 'Web')).toHaveClass(/selected/);
+  });
+});
+
+test.describe('canvas error boundary', () => {
+  test('a crash in the canvas keeps the editor working and the canvas can be reloaded', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await page.evaluate(
+      () => ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas = true),
+    );
+    await page.keyboard.insertText('  service cache(disk)[Cache]\n');
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('Something went wrong drawing the diagram.');
+    await expect(page.locator('.react-flow')).toHaveCount(0);
+    // The rest of the app is still there and the editor still takes typing.
+    await expect(page.locator('.cm-content')).toBeVisible();
+    await page.keyboard.insertText('  service queue(server)[Queue]\n');
+    await expect(page.locator('.cm-content')).toContainText('[Queue]');
+    await page.evaluate(
+      () => ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas = false),
+    );
+    await alert.getByRole('button', { name: 'Reload the canvas' }).click();
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+});

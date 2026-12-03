@@ -21,6 +21,10 @@ const fr: Messages = {
     autoLayout: 'Disposition auto',
   },
   view: { label: 'Vue', canvas: 'Canevas', preview: 'Aperçu Mermaid' },
+  canvasError: {
+    message: 'Un problème est survenu lors du dessin du diagramme.',
+    reload: 'Recharger le canevas',
+  },
   palette: {
     search: 'Rechercher des icônes…',
     shapes: 'Formes',

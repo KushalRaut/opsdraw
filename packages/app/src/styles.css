@@ -1266,11 +1266,42 @@ input[aria-invalid='true'] {
   }
 }
 
+/* The canvas and the preview share this box; the preview covers the canvas, which stays mounted. */
+.stage-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .canvas,
 .preview,
 .preview-wrap {
   flex: 1;
   min-height: 0;
+}
+
+.stage-body > .preview-wrap {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+/* Hidden, not unmounted: it keeps its size, so the view needs no re-fit when it comes back. */
+.canvas[data-active='false'] {
+  visibility: hidden;
+}
+
+.stage-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  text-align: center;
 }
 
 .canvas:focus {

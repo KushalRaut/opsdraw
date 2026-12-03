@@ -21,6 +21,7 @@ const ja: Messages = {
     autoLayout: '自動レイアウト',
   },
   view: { label: '表示', canvas: 'キャンバス', preview: 'Mermaid プレビュー' },
+  canvasError: { message: '図の描画中に問題が発生しました。', reload: 'キャンバスを再読み込み' },
   palette: {
     search: 'アイコンを検索…',
     shapes: '図形',

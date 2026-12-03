@@ -22,6 +22,7 @@ import { Editor } from './Editor';
 import { Inspector } from './Inspector';
 import { Palette, useIconTitle } from './Palette';
 import { Preview } from './Preview';
+import { StageBoundary } from './StageBoundary';
 import { resolveIcon, searchIcons } from './icons';
 import { layoutDiagram } from './layout';
 import { PackDialog } from './PackDialog';
@@ -862,22 +863,28 @@ export function App() {
                   <PaneToggle id="inspector" />
                 </span>
               </div>
-              {view === 'canvas' ? (
-                <Canvas
-                  diagram={diagram}
-                  onChange={editDiagram}
-                  selection={selection}
-                  onSelect={setSelection}
-                  fitKey={fitKey}
-                  onEditLabel={() => setFocusLabel((n) => n + 1)}
-                />
-              ) : (
-                <Preview
-                  text={text}
-                  diagram={isFlowchart ? undefined : diagram}
-                  onChange={editDiagram}
-                />
-              )}
+              <div className="stage-body">
+                <StageBoundary>
+                  {/* The canvas stays mounted behind the preview, so switching keeps its view,
+                      its selection and its React Flow state. */}
+                  <Canvas
+                    diagram={diagram}
+                    onChange={editDiagram}
+                    selection={selection}
+                    onSelect={setSelection}
+                    fitKey={fitKey}
+                    onEditLabel={() => setFocusLabel((n) => n + 1)}
+                    active={view === 'canvas'}
+                  />
+                  {view === 'preview' && (
+                    <Preview
+                      text={text}
+                      diagram={isFlowchart ? undefined : diagram}
+                      onChange={editDiagram}
+                    />
+                  )}
+                </StageBoundary>
+              </div>
             </section>
           }
           inspector={
