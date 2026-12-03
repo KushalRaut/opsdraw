@@ -1715,3 +1715,104 @@ input[aria-invalid='true'] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Status messages, Help and compact tooltips ---------- */
+
+.status-text {
+  min-width: 0;
+}
+
+.status-notice {
+  animation: notice-in var(--duration) var(--ease-out);
+  transition: opacity 300ms var(--ease-out);
+}
+
+.status-notice.leaving {
+  opacity: 0;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A button that reads as a link, for actions inside a line of text (status bar Undo). */
+button.link-button {
+  min-height: 0;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.link-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.dialog-sm {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.about-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Palette tiles that add a node on click show a "+" on hover. */
+.tile {
+  position: relative;
+}
+
+.tile-plus {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+  pointer-events: none;
+}
+
+.tile-adds:hover .tile-plus,
+.tile-adds:focus-visible .tile-plus {
+  opacity: 1;
+}
+
+/*
+ * Controls whose text label can be hidden carry a tooltip for that case only: it stays off while
+ * the label shows (below), and comes on where the label is hidden.
+ */
+.compact-tip[data-tooltip]:hover::after,
+.compact-tip[data-tooltip]:focus-visible::after {
+  content: none;
+}
+
+@container (max-width: 420px) {
+  .tabs .compact-tip[data-tooltip]:hover::after,
+  .tabs .compact-tip[data-tooltip]:focus-visible::after {
+    content: attr(data-tooltip);
+  }
+}
+
+@media (max-width: 1360px) {
+  .command-trigger.compact-tip[data-tooltip]:hover::after,
+  .command-trigger.compact-tip[data-tooltip]:focus-visible::after {
+    content: attr(data-tooltip);
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    transform: none;
+  }
+}

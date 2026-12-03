@@ -1,13 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GENERIC_CATALOG, catalogEntry, catalogKey, parseIconRef } from '@opsdraw/core';
-import { Icon, usePacksVersion } from './Icon';
+import { Icon, UiIcon, usePacksVersion } from './Icon';
 import { installedPacks, searchIcons } from './icons';
 import { DRAG_MIME, type PaletteItem } from './Canvas';
 
 interface Props {
-  /** Called on click; the app applies the icon to the selected node, if any. */
-  onPick(icon: string): void;
+  /** Called on click: the app adds the tile's node, or gives the selected node its icon. */
+  onPick(item: PaletteItem): void;
+  /** A node is selected, so clicking an icon changes its icon instead of adding a node. */
+  reicons: boolean;
 }
 
 /** "square-function" -> "Square function": the name of icons outside the curated set. */
@@ -19,15 +21,18 @@ export const humanize = (ref: string) => {
 function Tile({
   item,
   title,
+  adds,
   onClick,
 }: {
   item: PaletteItem;
   title: string;
-  onClick?: () => void;
+  /** A click adds the node (shown with a "+" on hover), rather than changing an icon. */
+  adds: boolean;
+  onClick(): void;
 }) {
   return (
     <button
-      className="tile"
+      className={adds ? 'tile tile-adds' : 'tile'}
       title={title}
       draggable
       onClick={onClick}
@@ -44,6 +49,11 @@ function Tile({
         <Icon refName={item.icon} size={28} />
       )}
       <span className="tile-label">{title}</span>
+      {adds && (
+        <span className="tile-plus" aria-hidden="true">
+          <UiIcon name="plus" size={12} />
+        </span>
+      )}
     </button>
   );
 }
@@ -60,7 +70,7 @@ export function useIconTitle() {
   );
 }
 
-export function Palette({ onPick }: Props) {
+export function Palette({ onPick, reicons }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   usePacksVersion();
@@ -68,14 +78,14 @@ export function Palette({ onPick }: Props) {
   const hits = useMemo(() => searchIcons(query, 60, titleOf), [query, titleOf]);
   const packs = installedPacks();
 
-  const tileFor = (ref: string) => (
-    <Tile
-      key={ref}
-      item={{ kind: 'service', icon: ref, label: titleOf(ref) }}
-      title={titleOf(ref)}
-      onClick={() => onPick(ref)}
-    />
-  );
+  const tileFor = (ref: string) => {
+    const item: PaletteItem = { kind: 'service', icon: ref, label: titleOf(ref) };
+    return (
+      <Tile key={ref} item={item} title={item.label} adds={!reicons} onClick={() => onPick(item)} />
+    );
+  };
+  const group: PaletteItem = { kind: 'group', label: t('palette.group'), icon: 'cloud' };
+  const junction: PaletteItem = { kind: 'junction', label: '' };
 
   return (
     <aside className="palette">
@@ -101,11 +111,13 @@ export function Palette({ onPick }: Props) {
           <section>
             <h3>{t('palette.shapes')}</h3>
             <div className="tiles">
+              <Tile item={group} title={group.label} adds onClick={() => onPick(group)} />
               <Tile
-                item={{ kind: 'group', label: t('palette.group'), icon: 'cloud' }}
-                title={t('palette.group')}
+                item={junction}
+                title={t('palette.junction')}
+                adds
+                onClick={() => onPick(junction)}
               />
-              <Tile item={{ kind: 'junction', label: '' }} title={t('palette.junction')} />
             </div>
           </section>
           {GENERIC_CATALOG.map((cat) => (

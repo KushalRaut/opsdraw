@@ -8,6 +8,7 @@ import {
   ReactFlow,
   applyEdgeChanges,
   applyNodeChanges,
+  getViewportForBounds,
   useReactFlow,
   useStoreApi,
   type Connection,
@@ -83,11 +84,20 @@ export interface PaletteItem {
 
 export const DRAG_MIME = 'application/x-opsdraw';
 
-const GROUP_DEFAULT = { w: 320, h: 220 };
+export const GROUP_DEFAULT = { w: 320, h: 220 };
+
+/** Fitting the view never zooms out further than this; a bigger diagram shows its top left. */
+export const MIN_FIT_ZOOM = 0.75;
+const FIT_PADDING = 0.15;
+/** Space left between the canvas edge and a group too big to centre. */
+const FIT_MARGIN = 24;
+
+/** An edit the app announces with an Undo button; other edits need no name. */
+export type CanvasAction = 'paste';
 
 interface Props {
   diagram: Diagram;
-  onChange(d: Diagram): void;
+  onChange(d: Diagram, action?: CanvasAction): void;
   selection: Selection;
   onSelect(s: Selection): void;
   /** Changes when a new document is loaded, to re-fit the view. */
@@ -198,13 +208,61 @@ export function Canvas({
     setEdges(toFlowEdges(diagram, selectedEdge));
   }, [diagram, selectedEdge]);
 
+  /** Absolute rectangle of a node as the canvas currently draws it. */
+  const rectOf = useCallback(
+    (id: string) => {
+      const n = rf.getInternalNode(id);
+      if (!n) return null;
+      const { x, y } = n.internals.positionAbsolute;
+      return { x, y, w: n.measured.width ?? n.width ?? 0, h: n.measured.height ?? n.height ?? 0 };
+    },
+    [rf],
+  );
+
   // Fit the view to a newly loaded diagram. Node sizes, the startup layout and the panel widths
   // settle over several renders, so keep re-fitting for a short while, and again whenever the
   // canvas is resized, until the user pans, zooms or drags something themselves. Clicks and key
   // presses end the first, timed phase but not the re-fit on resize.
   const fitting = useRef(true);
   const userMoved = useRef(false);
-  const fit = useCallback(() => void rf.fitView({ padding: 0.15 }), [rf]);
+  /**
+   * Fits the diagram into the canvas, but not below MIN_FIT_ZOOM: small text is unreadable and
+   * the minimap shows the rest. A diagram that does not fit at that zoom is centred on its
+   * top-left group (or its top-left node when it has no groups).
+   */
+  const fit = useCallback(() => {
+    const el = container.current;
+    const all = rf.getNodes();
+    if (!el || !el.clientWidth || !el.clientHeight || !all.length) {
+      void rf.fitView({ padding: FIT_PADDING });
+      return;
+    }
+    const { clientWidth: w, clientHeight: h } = el;
+    const whole = getViewportForBounds(rf.getNodesBounds(all), w, h, 0.1, 2, FIT_PADDING);
+    if (whole.zoom >= MIN_FIT_ZOOM) {
+      void rf.setViewport(whole);
+      return;
+    }
+    const topLevel = all.filter((n) => !n.parentId);
+    const groups = topLevel.filter((n) => n.type === 'group');
+    let anchor: { x: number; y: number; w: number; h: number } | null = null;
+    for (const n of groups.length ? groups : topLevel) {
+      const r = rectOf(n.id);
+      if (r && (!anchor || r.x + r.y < anchor.x + anchor.y)) anchor = r;
+    }
+    if (!anchor) return;
+    const z = MIN_FIT_ZOOM;
+    // Centred along each axis where the anchor fits, else its start edge just inside the canvas.
+    const along = (start: number, size: number, room: number) =>
+      size * z <= room - 2 * FIT_MARGIN
+        ? room / 2 - (start + size / 2) * z
+        : FIT_MARGIN - start * z;
+    void rf.setViewport({
+      x: along(anchor.x, anchor.w, w),
+      y: along(anchor.y, anchor.h, h),
+      zoom: z,
+    });
+  }, [rf, rectOf]);
 
   useEffect(() => {
     fitting.current = true;
@@ -255,17 +313,6 @@ export function Canvas({
     const select = changes.filter((c) => c.type === 'select');
     if (select.length) setEdges((es) => applyEdgeChanges(select, es));
   }, []);
-
-  /** Absolute rectangle of a node as the canvas currently draws it. */
-  const rectOf = useCallback(
-    (id: string) => {
-      const n = rf.getInternalNode(id);
-      if (!n) return null;
-      const { x, y } = n.internals.positionAbsolute;
-      return { x, y, w: n.measured.width ?? n.width ?? 0, h: n.measured.height ?? n.height ?? 0 };
-    },
-    [rf],
-  );
 
   /** Deepest group under a point, skipping `exclude` and everything inside it. */
   const groupAt = useCallback(
@@ -534,7 +581,7 @@ export function Canvas({
         });
         // The diagram may have changed while the clipboard was read; paste into the current one.
         if (!out || diagramRef.current !== d) return;
-        onChange(out.diagram);
+        onChange(out.diagram, 'paste');
         onSelect(out.selection);
       }
     },
@@ -689,6 +736,7 @@ export function Canvas({
           snapToGrid
           snapGrid={[8, 8]}
           fitView
+          fitViewOptions={{ padding: FIT_PADDING, minZoom: MIN_FIT_ZOOM }}
           // The default floor (0.5) can't fit a wide diagram into a narrow canvas pane.
           minZoom={0.1}
           proOptions={{ hideAttribution: false }}

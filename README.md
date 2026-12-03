@@ -133,7 +133,7 @@ On macOS, use Cmd instead of Ctrl. Canvas shortcuts apply while the canvas has f
 | Ctrl+D                         | Duplicate the selection next to it (a group brings everything inside it)                     |
 | Ctrl+C / Ctrl+X                | Copy / cut the selection to the clipboard, as Mermaid text you can also paste into an editor |
 | Ctrl+V                         | Paste at the pointer (into the group under it); pastes Mermaid copied from anywhere          |
-| Delete / Backspace             | Delete the selection                                                                         |
+| Delete / Backspace             | Delete the selection (the status bar offers Undo for a few seconds)                          |
 | Arrow keys                     | Nudge the selection by 8 px                                                                  |
 | Shift+arrow keys               | Nudge by 1 px                                                                                |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo a canvas edit                                                                    |
@@ -151,7 +151,9 @@ On macOS, use Cmd instead of Ctrl. Canvas shortcuts apply while the canvas has f
 | Ctrl+Shift+F / Esc             | Focus mode (only the canvas) / leave it (once nothing is selected)                           |
 | Arrow keys, Home, End, Enter   | On a focused panel divider: resize, smallest / largest size, collapse or restore             |
 
-Drag the dividers between the panels to resize them, or double-click one to collapse its panel; **View** in the app bar shows or hides each panel, puts the code editor beside or above the canvas, and resets the layout. The layout is remembered.
+Drag the dividers between the panels to resize them, or double-click one to collapse its panel; **View** in the app bar shows or hides each panel, puts the code editor beside or above the canvas, and resets the layout. Windows from 1100 to 1499 px wide start with the code editor above the canvas; once you change the layout it is remembered. In windows narrower than 1100 px the properties panel opens while something is selected.
+
+Click a palette tile with nothing selected to add it in the middle of the view, or drag it to a spot; with a node selected, a click changes its icon. Delete, paste, auto layout and import show a message with **Undo** in the status bar. **Help** links to these shortcuts, the documentation and the issue tracker.
 
 Moving nodes (dragging, aligning, nudging) re-picks the attachment sides of their edges, so two nodes lined up get a straight edge.
 

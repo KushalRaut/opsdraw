@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import type { TFunction } from 'i18next';
 import {
   GENERIC_CATALOG,
+  JUNCTION_SIZE,
   SERVICE_SIZE,
   catalogEntry,
   emptyDiagram,
@@ -17,7 +19,15 @@ import {
   type LayoutDirection,
   type ParseError,
 } from '@opsdraw/core';
-import { Canvas, type Selection } from './Canvas';
+import {
+  Canvas,
+  GROUP_DEFAULT,
+  type CanvasAction,
+  type PaletteItem,
+  type Selection,
+} from './Canvas';
+import { AboutDialog, ImportChoiceDialog, type ImportChoice } from './Dialogs';
+import { StatusBar, type Notice } from './StatusBar';
 import { Editor } from './Editor';
 import { Inspector } from './Inspector';
 import { Palette, useIconTitle } from './Palette';
@@ -36,6 +46,7 @@ import {
   PANE_IDS,
   getPanes,
   resetLayout,
+  setAutoInspector,
   setEditorPosition,
   setFocusMode,
   togglePane,
@@ -46,6 +57,7 @@ import { FocusToggle, PANE_SHORTCUTS, PaneToggle, Workspace } from './Workspace'
 import { desktopHandle, desktopLaunchFiles, isDesktop, onDesktopOpenFiles } from './desktop';
 import {
   NoEmbeddedSourceError,
+  canPickSaveLocation,
   download,
   openFile,
   pickFiles,
@@ -57,6 +69,7 @@ import {
 import {
   UNTITLED_KEY,
   clearDraft,
+  formatAge,
   formatDraftTime,
   loadDraft,
   saveDraft,
@@ -85,7 +98,11 @@ export function App() {
   const [view, setView] = useState<'canvas' | 'preview'>('canvas');
   const [packsOpen, setPacksOpen] = useState(false);
   const [diskVersion, setDiskVersion] = useState<OpenedFile | null>(null);
-  const [status, setStatus] = useState('');
+  /** The transient status-bar message, with an Undo button for destructive edits. */
+  const [notice, setNotice] = useState<(Notice & { after?: string }) | null>(null);
+  /** Asking whether an import replaces the document or opens as a new one. */
+  const [importAsk, setImportAsk] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   /** The document came from, or was saved to, a file; its draft is then kept under that name. */
   const [named, setNamed] = useState(false);
   /** Save writes straight back to the file (File System Access API or the desktop app). */
@@ -169,7 +186,8 @@ export function App() {
 
   useEffect(() => () => clearTimeout(parseTimer.current), []);
 
-  const applyDiagram = useCallback((d: Diagram) => {
+  /** Makes the diagram the document, as one undo step; returns its text. */
+  const applyDiagram = useCallback((d: Diagram): string => {
     // The diagram's text replaces whatever was typed, so a pending parse is moot.
     clearTimeout(parseTimer.current);
     unparsed.current = null;
@@ -178,8 +196,38 @@ export function App() {
     setDiagram(d);
     setErrors([]);
     setIsFlowchart(false);
-    setTextState(serializeArchitecture(d));
+    const next = serializeArchitecture(d);
+    setTextState(next);
+    textRef.current = next;
+    return next;
   }, []);
+
+  const noticeId = useRef(0);
+  /**
+   * Shows a message in the status bar for a few seconds. With `after` (the text the change left)
+   * it offers Undo, for as long as the document still is that text.
+   */
+  const flash = useCallback((text: string, after?: string) => {
+    setNotice({ id: ++noticeId.current, text, undoable: after !== undefined, after });
+  }, []);
+
+  // Any later change to the document makes an Undo message stale: it would undo something else.
+  useEffect(() => {
+    setNotice((n) => (n?.after !== undefined && n.after !== text ? null : n));
+  }, [text]);
+
+  /** One step back (or forward) through the canvas edits. */
+  const step = useCallback(
+    (back: boolean) => {
+      const from = back ? undo : redo;
+      const to = back ? redo : undo;
+      const prev = from.current.pop();
+      if (prev === undefined) return;
+      to.current.push(textRef.current);
+      setText(prev);
+    },
+    [setText],
+  );
 
   const diagramRef = useRef(diagram);
   diagramRef.current = diagram;
@@ -189,8 +237,15 @@ export function App() {
    * edge, and routes that no longer fit are dropped.
    */
   const editDiagram = useCallback(
-    (d: Diagram) => applyDiagram(repickMovedSides(diagramRef.current, d)),
-    [applyDiagram],
+    (d: Diagram, action?: CanvasAction) => {
+      const before = diagramRef.current;
+      const next = repickMovedSides(before, d);
+      const after = applyDiagram(next);
+      // Deleting and pasting can take more than the user meant; say what happened, with Undo.
+      const message = changeNotice(before, next, action, t);
+      if (message) flash(message, after);
+    },
+    [applyDiagram, flash, t],
   );
 
   /**
@@ -338,7 +393,27 @@ export function App() {
     if (!isDesktop) offerUntitledDraft();
   }, [offerUntitledDraft]);
 
-  const confirmDiscard = () => !dirty || confirm(t('file.discardConfirm'));
+  /** When the document first differed from its file, for the discard question. */
+  const dirtySince = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dirty) dirtySince.current = null;
+    else dirtySince.current ??= Date.now();
+  }, [dirty]);
+
+  const fileNameRef = useRef(fileName);
+  fileNameRef.current = fileName;
+  /** Asks before unsaved changes are thrown away, naming the file and how old the changes are. */
+  const askDiscard = useCallback(
+    () =>
+      confirm(
+        t('file.discardConfirm', {
+          name: fileNameRef.current,
+          age: formatAge(dirtySince.current ?? Date.now(), i18n.language),
+        }),
+      ),
+    [i18n.language, t],
+  );
+  const confirmDiscard = () => !dirty || askDiscard();
 
   async function doOpen() {
     if (!confirmDiscard()) return;
@@ -347,7 +422,7 @@ export function App() {
       f = await openFile();
     } catch (e) {
       if (!(e instanceof NoEmbeddedSourceError)) throw e;
-      setStatus(t('file.noEmbeddedSource'));
+      flash(t('file.noEmbeddedSource'));
       return;
     }
     if (!f) return;
@@ -388,7 +463,7 @@ export function App() {
       untitledOffered.current = true;
       // Only a file opened while running can replace unsaved work; at launch there is none yet.
       const dirty = running && textRef.current !== savedTextRef.current;
-      if (dirty && !confirm(t('file.discardConfirm'))) return;
+      if (dirty && !askDiscard()) return;
       try {
         const h = desktopHandle(path);
         const file = await h.getFile();
@@ -406,7 +481,7 @@ export function App() {
     const stop = onDesktopOpenFiles((paths) => void openPath(paths, true));
     void desktopLaunchFiles().then((paths) => openPath(paths, false));
     return stop;
-  }, [offerUntitledDraft, showOpened, t]);
+  }, [askDiscard, offerUntitledDraft, showOpened]);
 
   async function doSave(as = false) {
     flushParse();
@@ -423,6 +498,9 @@ export function App() {
     setSavedText(current);
     setDownloaded(res.handle ? null : current);
   }
+
+  /** Save downloads a copy: no file to write back to, and no way to pick one. */
+  const downloads = !writable && !canPickSaveLocation;
 
   function doNew() {
     if (!confirmDiscard()) return;
@@ -444,6 +522,8 @@ export function App() {
     const { draft } = recovery;
     setRecovery(null);
     // Dirty on purpose: savedText still says what is on disk, so Save knows there is work to do.
+    // The changes date from when the draft was written.
+    dirtySince.current = Math.min(dirtySince.current ?? draft.at, draft.at);
     undo.current.push(textRef.current);
     redo.current = [];
     void loadText(draft.text);
@@ -456,7 +536,14 @@ export function App() {
     if (storedDraft.current !== recovery.draft.key) void clearDraft(recovery.draft.key);
   }
 
-  async function doImportIac() {
+  /** Import replaces the diagram; with unsaved changes it asks first (replace or new document). */
+  function doImportIac() {
+    if (dirty) setImportAsk(true);
+    else void runImport('replace');
+  }
+
+  async function runImport(choice: ImportChoice) {
+    // Picked straight away, while the click that chose still counts as a user gesture.
     const files = await pickFiles('.tf,.tofu,.yaml,.yml,.json,.template,.ini,.nomad,.hcl', true);
     if (!files.length) return;
     const contents = await Promise.all(
@@ -464,15 +551,30 @@ export function App() {
     );
     const { diagram: imported } = importIac(contents);
     const laid = await layoutDiagram(imported);
-    applyDiagram(laid);
+    const message = t('status.terraformImported', { count: imported.nodes.length });
+    if (choice === 'new') {
+      // A new untitled document, as File > New followed by the import; the old changes go.
+      forgetOffer();
+      await dropDraft();
+      handle.current = undefined;
+      setFileName(t('file.untitled'));
+      setNamed(false);
+      setWritable(false);
+      setSavedText(serializeArchitecture(emptyDiagram()));
+      applyDiagram(laid);
+      undo.current = [];
+      flash(message);
+    } else {
+      flash(message, applyDiagram(laid));
+    }
     setSelection(null);
     setFitKey((k) => k + 1);
-    setStatus(t('status.terraformImported', { count: imported.nodes.length }));
   }
 
   async function doLayout(direction: LayoutDirection) {
     const current = flushParse() ?? diagram;
-    applyDiagram(await layoutDiagram(current, direction));
+    const after = applyDiagram(await layoutDiagram(current, direction));
+    flash(t('status.laidOut'), after);
     setFitKey((k) => k + 1);
   }
 
@@ -511,25 +613,51 @@ export function App() {
     });
   };
 
-  /** Adds a service with this icon in the middle of the visible canvas and selects it. */
-  function addIcon(icon: string, label: string) {
+  /** Adds a node in the middle of the visible canvas and selects it. */
+  function addNode(item: PaletteItem) {
     const current = flushParse() ?? diagramRef.current;
     const id = makeId(
-      label.toLowerCase(),
+      item.kind === 'junction' ? 'junction' : item.label.toLowerCase(),
       current.nodes.map((n) => n.id),
     );
-    const node: ArchNode = { id, kind: 'service', label, icon };
+    const node: ArchNode = { id, kind: item.kind };
+    if (item.kind !== 'junction') node.label = item.label;
+    if (item.icon) node.icon = item.icon;
+    const size =
+      item.kind === 'group'
+        ? GROUP_DEFAULT
+        : item.kind === 'junction'
+          ? JUNCTION_SIZE
+          : SERVICE_SIZE;
     const center = viewCenter.current();
     const snap = (v: number) => Math.round(v / 8) * 8;
     const layout = center
       ? {
           ...current.layout,
-          [id]: { x: snap(center.x - SERVICE_SIZE.w / 2), y: snap(center.y - SERVICE_SIZE.h / 2) },
+          [id]: {
+            x: snap(center.x - size.w / 2),
+            y: snap(center.y - size.h / 2),
+            ...(item.kind === 'group' ? { w: size.w, h: size.h } : {}),
+          },
         }
       : current.layout;
     editDiagram({ ...current, nodes: [...current.nodes, node], layout });
     setSelection({ type: 'node', id });
   }
+
+  const addIcon = (icon: string, label: string) => addNode({ kind: 'service', icon, label });
+
+  /** The single node a palette click re-icons; with none, a click adds the tile's node. */
+  const iconTarget =
+    selection?.type === 'node' &&
+    diagram.nodes.some((n) => n.id === selection.id && n.kind !== 'junction');
+  const onTile = (item: PaletteItem) => {
+    if (iconTarget && item.kind === 'service' && item.icon) pickIcon(item.icon);
+    else addNode(item);
+  };
+
+  // Narrow windows: the properties panel opens while something is selected (see panes.ts).
+  useEffect(() => setAutoInspector(selection !== null), [selection]);
 
   const titleOf = useIconTitle();
   const addGroup = t('commands.groupAdd');
@@ -551,9 +679,9 @@ export function App() {
   // Say how to get out of focus mode when entering it.
   const focusStatus = t('panes.focusStatus');
   useEffect(() => {
-    if (panes.layout.focus) setStatus(focusStatus);
-    else setStatus((s) => (s === focusStatus ? '' : s));
-  }, [panes.layout.focus, focusStatus]);
+    if (panes.layout.focus) flash(focusStatus);
+    else setNotice((n) => (n?.text === focusStatus ? null : n));
+  }, [panes.layout.focus, focusStatus, flash]);
   const commands: Command[] = [
     { id: 'new', label: t('toolbar.new'), group: actions, icon: 'file-plus', run: doNew },
     {
@@ -566,7 +694,7 @@ export function App() {
     },
     {
       id: 'save',
-      label: t('toolbar.save'),
+      label: downloads ? t('toolbar.download') : t('toolbar.save'),
       group: actions,
       icon: 'save',
       shortcut: shortcut('Ctrl+S'),
@@ -586,7 +714,7 @@ export function App() {
       group: actions,
       icon: 'import',
       keywords: 'terraform kubernetes compose cloudformation',
-      run: () => void doImportIac(),
+      run: doImportIac,
     },
     {
       id: 'export-svg',
@@ -761,12 +889,7 @@ export function App() {
         const target = e.target as HTMLElement;
         if (target.closest('.cm-editor, input, textarea, select')) return;
         e.preventDefault();
-        const from = key === 'y' || e.shiftKey ? redo : undo;
-        const to = from === undo ? redo : undo;
-        const prev = from.current.pop();
-        if (prev === undefined) return;
-        to.current.push(textRef.current);
-        setText(prev);
+        step(!(key === 'y' || e.shiftKey));
       }
     };
     addEventListener('keydown', onKey);
@@ -777,7 +900,8 @@ export function App() {
   // browser, or just unsaved.
   let saveState = '';
   if (dirty) saveState = t(draftKept ? 'status.unsavedDraft' : 'status.unsaved');
-  else if (writable || savedText === downloaded) saveState = t('status.saved');
+  else if (writable) saveState = t('status.saved');
+  else if (savedText === downloaded) saveState = t('status.downloaded', { name: fileName });
 
   return (
     // Direction and language live on the app root, not <html>, so the editor can be embedded.
@@ -790,11 +914,13 @@ export function App() {
         onNew={doNew}
         onOpen={() => void doOpen()}
         onSave={(as) => void doSave(as)}
-        onImportIac={() => void doImportIac()}
+        saveLabel={downloads ? t('toolbar.download') : t('toolbar.save')}
+        onImportIac={doImportIac}
         onExport={(kind) => void doExport(kind)}
         onLayout={(direction) => void doLayout(direction)}
         onIconPacks={() => setPacksOpen(true)}
         onCommands={() => setCommandsOpen(true)}
+        onAbout={() => setAboutOpen(true)}
       />
 
       {recovery && (
@@ -837,7 +963,7 @@ export function App() {
       {/* One React Flow store for the canvas and the inspector (which measures nodes to align them). */}
       <ReactFlowProvider>
         <Workspace
-          palette={<Palette onPick={pickIcon} />}
+          palette={<Palette onPick={onTile} reicons={iconTarget} />}
           editor={
             <Editor
               text={text}
@@ -899,14 +1025,24 @@ export function App() {
         />
         <ViewCenter target={viewCenter} />
       </ReactFlowProvider>
-      <footer className="statusbar">
-        <span role="status">{[saveState, status].filter(Boolean).join(' · ')}</span>
-        <span className="muted small" dir="auto">
-          Apache-2.0 · Vendor names and icons belong to their owners; OpsDraw is not affiliated with
-          them.
-        </span>
-      </footer>
+      <StatusBar
+        saveState={saveState}
+        notice={notice}
+        onUndo={() => {
+          if (notice?.after === textRef.current) step(true);
+        }}
+        onExpire={(id) => setNotice((n) => (n?.id === id ? null : n))}
+      />
       <PackDialog open={packsOpen} onClose={() => setPacksOpen(false)} />
+      <ImportChoiceDialog
+        open={importAsk}
+        fileName={fileName}
+        onChoose={(choice) => {
+          setImportAsk(false);
+          if (choice) void runImport(choice);
+        }}
+      />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       {commandsOpen && (
         <CommandPalette
           onClose={() => setCommandsOpen(false)}
@@ -916,6 +1052,36 @@ export function App() {
       )}
     </div>
   );
+}
+
+const labelOf = (n: ArchNode) => n.label || n.id;
+
+/** The status message for an edit that removed (or pasted) more than one might expect, if any. */
+function changeNotice(
+  before: Diagram,
+  after: Diagram,
+  action: CanvasAction | undefined,
+  t: TFunction,
+): string | null {
+  const beforeIds = new Set(before.nodes.map((n) => n.id));
+  const afterIds = new Set(after.nodes.map((n) => n.id));
+  const added = after.nodes.filter((n) => !beforeIds.has(n.id));
+  const removed = before.nodes.filter((n) => !afterIds.has(n.id));
+  /** "Deleted VPC", or "Deleted VPC and 2 more", naming the node the others were inside. */
+  const named = (nodes: ArchNode[], one: 'undo.deleted' | 'undo.pasted') => {
+    const ids = new Set(nodes.map((n) => n.id));
+    const lead = nodes.find((n) => !n.parent || !ids.has(n.parent)) ?? nodes[0]!;
+    return nodes.length === 1
+      ? t(one, { name: labelOf(lead) })
+      : t(`${one}More`, { name: labelOf(lead), n: nodes.length - 1 });
+  };
+  if (action === 'paste' && added.length) return named(added, 'undo.pasted');
+  // A rename takes an id away and adds another; that is no deletion.
+  if (removed.length && !added.length) return named(removed, 'undo.deleted');
+  const goneEdges = before.edges.length - after.edges.length;
+  if (!removed.length && !added.length && goneEdges > 0)
+    return goneEdges === 1 ? t('undo.deletedEdge') : t('undo.deletedEdges', { n: goneEdges });
+  return null;
 }
 
 const PANE_COMMAND_ICONS: Record<PaneId, string> = {
@@ -972,6 +1138,9 @@ function ViewTabs({ view, onView }: { view: View; onView(v: View): void }) {
           role="tab"
           aria-selected={view === v}
           tabIndex={view === v ? 0 : -1}
+          // Shown only while the stage is too narrow for the label (see .compact-tip).
+          className="compact-tip"
+          data-tooltip={t(v === 'canvas' ? 'view.canvas' : 'view.preview')}
           onClick={() => onView(v)}
           onKeyDown={onKeyDown}
         >

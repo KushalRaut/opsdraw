@@ -17,6 +17,11 @@ export interface PaneLayout {
   editorPosition: EditorPosition;
   /** Focus mode hides every side panel; the stage gets the whole workspace. */
   focus: boolean;
+  /**
+   * Editor height as a share of the workspace height, used instead of `sizes.editorHeight` by the
+   * default layout of mid-sized windows. Never stored: the first change turns it into pixels.
+   */
+  editorHeightShare?: number;
 }
 
 /** Size limits in CSS pixels. */
@@ -32,6 +37,13 @@ export const STAGE_MIN = { width: 280, height: 200 };
 export const RAIL = 32;
 /** Below this window width the inspector starts as a rail. */
 export const NARROW_WIDTH = 1100;
+/** Below this window width (and from NARROW_WIDTH up) the editor starts above the canvas. */
+export const WIDE_WIDTH = 1500;
+/** Share of the workspace height the editor starts with when it starts above the canvas. */
+export const EDITOR_ABOVE_SHARE = 0.35;
+
+/** Window size classes with a default layout of their own. */
+export type WindowSize = 'narrow' | 'medium' | 'wide';
 
 export const DEFAULT_LAYOUT: PaneLayout = {
   sizes: {
@@ -44,6 +56,29 @@ export const DEFAULT_LAYOUT: PaneLayout = {
   editorPosition: 'beside',
   focus: false,
 };
+
+/**
+ * The layout a window starts with until the user changes it. Mid-sized windows put the editor
+ * above the canvas, so the canvas gets the full width between palette and inspector.
+ */
+export function defaultLayout(size: WindowSize): PaneLayout {
+  return size === 'medium'
+    ? { ...DEFAULT_LAYOUT, editorPosition: 'above', editorHeightShare: EDITOR_ABOVE_SHARE }
+    : DEFAULT_LAYOUT;
+}
+
+export function windowSize(width: number): WindowSize {
+  return width < NARROW_WIDTH ? 'narrow' : width < WIDE_WIDTH ? 'medium' : 'wide';
+}
+
+/** The layout with a height share turned into pixels, for storing. */
+export function materialize(l: PaneLayout, workspaceHeight: number): PaneLayout {
+  const { editorHeightShare, ...rest } = l;
+  if (editorHeightShare === undefined) return l;
+  const { min, max } = LIMITS.editorHeight;
+  const editorHeight = clamp(Math.round(workspaceHeight * editorHeightShare), min, max);
+  return { ...rest, sizes: { ...rest.sizes, editorHeight } };
+}
 
 const KEY = 'layout';
 
@@ -83,11 +118,20 @@ export function parseLayout(raw: string | null): PaneLayout {
   };
 }
 
-/** Whether a panel is shown, taking focus mode and the narrow-window default into account. */
-export function isOpen(layout: PaneLayout, id: PaneId, narrow: boolean): boolean {
+/**
+ * Whether a panel is shown, taking focus mode and the narrow-window default into account. In
+ * narrow windows the inspector also opens by itself while something is selected (`autoInspector`)
+ * unless the user has opened or closed it by hand.
+ */
+export function isOpen(
+  layout: PaneLayout,
+  id: PaneId,
+  narrow: boolean,
+  autoInspector = false,
+): boolean {
   if (layout.focus) return false;
   const c = layout.collapsed[id];
-  return c === undefined ? !(id === 'inspector' && narrow) : !c;
+  return c === undefined ? !(id === 'inspector' && narrow && !autoInspector) : !c;
 }
 
 export interface ResolvedPane {
@@ -118,12 +162,13 @@ export function resolveLayout(
   width: number,
   height: number,
   narrow: boolean,
+  autoInspector = false,
 ): ResolvedLayout {
   const above = layout.editorPosition === 'above';
   const open = {
     palette: isOpen(layout, 'palette', narrow),
     editor: isOpen(layout, 'editor', narrow),
-    inspector: isOpen(layout, 'inspector', narrow),
+    inspector: isOpen(layout, 'inspector', narrow, autoInspector),
   };
   // Panels that take width from the stage: the editor only when it sits beside the canvas.
   const columns: PaneId[] = above ? ['palette', 'inspector'] : ['palette', 'editor', 'inspector'];
@@ -157,13 +202,17 @@ export function resolveLayout(
   const h = LIMITS.editorHeight;
   const heightRoom = height - 1 - STAGE_MIN.height;
   const maxHeight = Math.max(h.min, Math.min(h.max, heightRoom));
+  const editorHeight =
+    layout.editorHeightShare === undefined
+      ? layout.sizes.editorHeight
+      : Math.round(height * layout.editorHeightShare);
   return {
     palette: pane('palette'),
     editor: pane('editor'),
     inspector: pane('inspector'),
     editorHeight: {
       open: open.editor,
-      size: clamp(layout.sizes.editorHeight, h.min, maxHeight),
+      size: clamp(editorHeight, h.min, maxHeight),
       min: h.min,
       max: maxHeight,
     },
@@ -175,37 +224,79 @@ export function resolveLayout(
 // ---------- Store ----------
 
 const listeners = new Set<() => void>();
-const narrowQuery =
-  typeof matchMedia === 'function'
-    ? matchMedia(`(max-width: ${NARROW_WIDTH - 0.02}px)`)
-    : undefined;
+const query = (q: string) => (typeof matchMedia === 'function' ? matchMedia(q) : undefined);
+const narrowQuery = query(`(max-width: ${NARROW_WIDTH - 0.02}px)`);
+const wideQuery = query(`(min-width: ${WIDE_WIDTH}px)`);
 
-let layout: PaneLayout = parseLayout(storage.get(KEY));
-let snapshot = { layout, narrow: narrowQuery?.matches ?? false };
+const currentSize = (): WindowSize =>
+  narrowQuery?.matches ? 'narrow' : wideQuery && !wideQuery.matches ? 'medium' : 'wide';
+
+/** The layout the user made, or null while they have not changed anything. */
+let custom: PaneLayout | null = (() => {
+  const raw = storage.get(KEY);
+  return raw === null ? null : parseLayout(raw);
+})();
+/** Narrow windows: the inspector is open because something is selected. */
+let autoInspector = false;
+/** Last measured workspace height, to turn the editor's height share into pixels. */
+let workspaceHeight = 680;
+
+function makeSnapshot() {
+  const size = currentSize();
+  return {
+    layout: custom ?? defaultLayout(size),
+    narrow: size === 'narrow',
+    autoInspector,
+    /** True once the user has changed the layout; until then it follows the window size. */
+    custom: custom !== null,
+  };
+}
+
+let snapshot = makeSnapshot();
 
 function emit() {
-  snapshot = { layout, narrow: narrowQuery?.matches ?? false };
+  snapshot = makeSnapshot();
   listeners.forEach((fn) => fn());
 }
 
 narrowQuery?.addEventListener?.('change', emit);
+wideQuery?.addEventListener?.('change', emit);
 
 function subscribe(fn: () => void) {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 }
 
-/** The stored layout and whether the window is narrow; re-renders on every change. */
+/** The layout in effect and whether the window is narrow; re-renders on every change. */
 export function usePanes() {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
 export const getPanes = () => snapshot;
 
-/** Replaces the layout and remembers it (storage failures are ignored by the helper). */
+/** The workspace reports its height, which the editor's default height is a share of. */
+export function noteWorkspaceHeight(height: number) {
+  if (height > 0) workspaceHeight = height;
+}
+
+/**
+ * Replaces the layout and remembers it (storage failures are ignored by the helper). The first
+ * change starts from the default layout of the current window size, which is stored from then on.
+ */
 export function setLayout(update: (l: PaneLayout) => PaneLayout) {
-  layout = update(layout);
-  storage.set(KEY, JSON.stringify(layout));
+  const base = custom ?? materialize(defaultLayout(currentSize()), workspaceHeight);
+  custom = materialize(update(base), workspaceHeight);
+  storage.set(KEY, JSON.stringify(custom));
+  emit();
+}
+
+/**
+ * Narrow windows: open the inspector while something is selected and close it when the selection
+ * clears. Not stored, and only while the user has not opened or closed the inspector by hand.
+ */
+export function setAutoInspector(open: boolean) {
+  if (autoInspector === open) return;
+  autoInspector = open;
   emit();
 }
 
@@ -220,7 +311,8 @@ export function setPaneOpen(id: PaneId, open: boolean) {
 }
 
 export function togglePane(id: PaneId) {
-  setPaneOpen(id, !isOpen(snapshot.layout, id, snapshot.narrow));
+  const s = snapshot;
+  setPaneOpen(id, !isOpen(s.layout, id, s.narrow, s.autoInspector));
 }
 
 export function setEditorPosition(editorPosition: EditorPosition) {
@@ -231,6 +323,9 @@ export function setFocusMode(focus: boolean) {
   setLayout((l) => ({ ...l, focus }));
 }
 
+/** Back to the default layout of the window size, which again follows the window. */
 export function resetLayout() {
-  setLayout(() => DEFAULT_LAYOUT);
+  custom = null;
+  storage.remove(KEY);
+  emit();
 }

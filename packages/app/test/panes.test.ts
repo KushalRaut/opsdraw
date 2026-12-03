@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LAYOUT,
+  EDITOR_ABOVE_SHARE,
   LIMITS,
   RAIL,
   STAGE_MIN,
+  defaultLayout,
   isOpen,
+  materialize,
   parseLayout,
   resolveLayout,
+  windowSize,
   type PaneLayout,
 } from '../src/panes';
 
@@ -100,5 +104,39 @@ describe('resolveLayout', () => {
       false,
     );
     expect(short.editorHeight.size).toBe(500 - 1 - STAGE_MIN.height);
+  });
+});
+
+describe('default layout by window width', () => {
+  it('puts the editor above the canvas in mid-sized windows only', () => {
+    expect(windowSize(1099)).toBe('narrow');
+    expect(windowSize(1100)).toBe('medium');
+    expect(windowSize(1499)).toBe('medium');
+    expect(windowSize(1500)).toBe('wide');
+    expect(defaultLayout('wide')).toEqual(DEFAULT_LAYOUT);
+    expect(defaultLayout('narrow')).toEqual(DEFAULT_LAYOUT);
+    const medium = defaultLayout('medium');
+    expect(medium.editorPosition).toBe('above');
+    expect(medium.editorHeightShare).toBe(EDITOR_ABOVE_SHARE);
+  });
+
+  it('sizes the editor as a share of the height until stored, then in pixels', () => {
+    const medium = defaultLayout('medium');
+    expect(resolveLayout(medium, 1440, 800, false).editorHeight.size).toBe(280);
+    expect(resolveLayout(medium, 1440, 600, false).editorHeight.size).toBe(210);
+    const stored = materialize(medium, 800);
+    expect(stored.editorHeightShare).toBeUndefined();
+    expect(stored.sizes.editorHeight).toBe(280);
+    expect(resolveLayout(stored, 1440, 600, false).editorHeight.size).toBe(280);
+    expect(JSON.parse(JSON.stringify(stored))).toEqual(parseLayout(JSON.stringify(stored)));
+  });
+});
+
+describe('inspector in narrow windows', () => {
+  it('opens by itself while something is selected, unless the user chose', () => {
+    expect(isOpen(layout(), 'inspector', true, true)).toBe(true);
+    expect(isOpen(layout({ collapsed: { inspector: true } }), 'inspector', true, true)).toBe(false);
+    expect(resolveLayout(layout(), 1000, 700, true, true).inspector.open).toBe(true);
+    expect(resolveLayout(layout(), 1000, 700, true, false).inspector.open).toBe(false);
   });
 });

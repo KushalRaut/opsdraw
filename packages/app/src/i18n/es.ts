@@ -19,6 +19,7 @@ const es: Messages = {
     file: 'Archivo',
     export: 'Exportar',
     autoLayout: 'Diseño automático',
+    download: 'Descargar .mmd',
   },
   view: { label: 'Vista', canvas: 'Lienzo', preview: 'Vista previa de Mermaid' },
   canvasError: { message: 'Algo salió mal al dibujar el diagrama.', reload: 'Recargar el lienzo' },
@@ -28,7 +29,7 @@ const es: Messages = {
     group: 'Grupo',
     junction: 'Unión',
     noResults: 'No se encontraron iconos',
-    hint: 'Arrastra al lienzo. Con un nodo seleccionado, haz clic para cambiar su icono.',
+    hint: 'Haz clic o arrastra al lienzo para añadir. Con un nodo seleccionado, haz clic para cambiar su icono.',
     categories: {
       compute: 'Cómputo',
       data: 'Datos y almacenamiento',
@@ -103,7 +104,7 @@ const es: Messages = {
     changedOnDisk: 'El archivo cambió en el disco.',
     reload: 'Recargar',
     keepMine: 'Conservar el mío',
-    discardConfirm: '¿Descartar los cambios sin guardar?',
+    discardConfirm: '¿Descartar los cambios sin guardar en {{name}}? El más antiguo es de {{age}}.',
     noEmbeddedSource: 'Esta imagen no contiene un diagrama de OpsDraw incrustado.',
     draftRecover: '¿Recuperar el borrador sin guardar de las {{time}}?',
     draftDiffers: 'El borrador de las {{time}} difiere del archivo en el disco.',
@@ -241,11 +242,40 @@ const es: Messages = {
     focusStatus: 'Modo enfoque: pulsa Esc para volver a mostrar los paneles.',
     reset: 'Restablecer el diseño',
   },
+  importChoice: {
+    title: 'Importar infraestructura',
+    message:
+      '{{name}} tiene cambios sin guardar. ¿Reemplazar su contenido por el diagrama importado (puedes deshacerlo) o abrir la importación como un documento nuevo y descartar los cambios?',
+    replace: 'Reemplazar',
+    openNew: 'Abrir como documento nuevo',
+    cancel: 'Cancelar',
+  },
+  help: {
+    menu: 'Ayuda',
+    shortcuts: 'Atajos de teclado',
+    docs: 'Documentación',
+    issue: 'Informar de un problema',
+    about: 'Acerca de OpsDraw',
+    license:
+      'Apache-2.0 · Los nombres e iconos de los proveedores pertenecen a sus propietarios; OpsDraw no está afiliado a ellos.',
+    close: 'Cerrar',
+  },
+  undo: {
+    deleted: 'Se eliminó {{name}}',
+    deletedMore: 'Se eliminó {{name}} y {{n}} más',
+    deletedEdge: 'Se eliminó una conexión',
+    deletedEdges: 'Se eliminaron {{n}} conexiones',
+    pasted: 'Se pegó {{name}}',
+    pastedMore: 'Se pegó {{name}} y {{n}} más',
+  },
   status: {
     saved: 'Guardado',
     unsaved: 'Sin guardar',
     unsavedDraft: 'Sin guardar - borrador conservado en el navegador',
     terraformImported: 'Se importaron {{count}} recursos',
+    downloaded: 'Se descargó {{name}}',
+    laidOut: 'Diseño automático aplicado',
+    undo: 'Deshacer',
   },
 };
 

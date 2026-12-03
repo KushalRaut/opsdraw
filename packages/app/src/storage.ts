@@ -14,4 +14,11 @@ export const storage = {
       // Private mode or blocked storage: preferences just won't persist.
     }
   },
+  remove(key: string) {
+    try {
+      localStorage.removeItem(`opsdraw:${key}`);
+    } catch {
+      // Blocked storage: nothing was stored either.
+    }
+  },
 };
