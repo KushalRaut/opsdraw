@@ -1736,3 +1736,195 @@ test.describe('selecting connections', () => {
     await expect(page.locator('.inspector')).toContainText('2 selected');
   });
 });
+
+test.describe('clicking nodes', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, PLACED);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('a plain click on a node of a multi-selection selects only that node', async ({ page }) => {
+    await selectAllThree(page);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await canvasNode(page, 'Beta').click();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Beta')).toHaveClass(/selected/);
+  });
+
+  test('Shift, Ctrl or Meta plus click toggles a node', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await canvasNode(page, 'Beta').click({ modifiers: ['Control'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+    await canvasNode(page, 'Alpha').click({ modifiers: ['Shift'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Beta')).toHaveClass(/selected/);
+    await canvasNode(page, 'Gamma').click({ modifiers: ['Meta'] });
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+  });
+
+  test('Shift-drag draws a marquee, and a plain click inside it selects one node', async ({
+    page,
+  }) => {
+    const pane = (await page.locator('.react-flow').boundingBox())!;
+    const nodes = await page
+      .locator('.react-flow__node')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+    const left = Math.max(pane.x + 2, Math.min(...nodes.map((b) => b.left)) - 20);
+    const top = Math.max(pane.y + 2, Math.min(...nodes.map((b) => b.top)) - 20);
+    const right = Math.max(...nodes.map((b) => b.right)) + 20;
+    const bottom = Math.max(...nodes.map((b) => b.bottom)) + 20;
+    await page.keyboard.down('Shift');
+    await page.mouse.move(left, top);
+    await page.mouse.down();
+    await page.mouse.move(right, bottom, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await canvasNode(page, 'Gamma').click();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(canvasNode(page, 'Gamma')).toHaveClass(/selected/);
+  });
+
+  test('dragging one node of a multi-selection moves them all and keeps the selection', async ({
+    page,
+  }) => {
+    await selectAllThree(page);
+    const from = (await canvasNode(page, 'Alpha').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 40, from.y + 50, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await expect(page.locator('.cm-content')).not.toContainText('%% @pos c 120 320');
+  });
+});
+
+/** The canvas zoom, read from the viewport's transform. */
+const canvasZoom = (page: Page) =>
+  page
+    .locator('.react-flow__viewport')
+    .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+
+test.describe('canvas keyboard shortcuts', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  });
+
+  test('Escape clears the selection', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(page.locator('.inspector')).toContainText('Select a node or a connection');
+  });
+
+  test('Escape cancels a connection being drawn', async ({ page }) => {
+    const from = (await canvasNode(page, 'Alpha')
+      .locator('.react-flow__handle[data-handlepos="bottom"]')
+      .boundingBox())!;
+    const to = (await canvasNode(page, 'Gamma')
+      .locator('.react-flow__handle[data-handlepos="left"]')
+      .boundingBox())!;
+    await canvasNode(page, 'Alpha').hover();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await expect(page.locator('.react-flow__connection')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__connection')).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+    await expect(page.locator('.cm-content')).not.toContainText('a:B --> L:c');
+  });
+
+  test('in focus mode, Escape clears the selection first and then leaves focus mode', async ({
+    page,
+  }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('ControlOrMeta+Shift+F');
+    await expect(page.locator('#pane-editor')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(page.locator('#pane-editor')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#pane-editor')).toBeVisible();
+  });
+
+  test('Ctrl+A on the canvas selects every node, but not in the code editor', async ({ page }) => {
+    // setEditorText pressed Ctrl+A in the editor: that selected text, not nodes.
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await page.keyboard.press('ControlOrMeta+A');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(3);
+    await expect(page.locator('.inspector')).toContainText('3 selected');
+  });
+
+  test('Shift+0 zooms to 100%, Shift+1 fits the diagram, Shift+2 fits the selection', async ({
+    page,
+  }) => {
+    await selectNode(page, 'Gamma');
+    await page.keyboard.press('Shift+Digit0');
+    await expect.poll(() => canvasZoom(page)).toBeCloseTo(1, 2);
+
+    await page.keyboard.press('Shift+Digit2');
+    const flow = (await page.locator('.react-flow').boundingBox())!;
+    await expect
+      .poll(async () => {
+        const b = (await canvasNode(page, 'Gamma').boundingBox())!;
+        return Math.abs(b.x + b.width / 2 - (flow.x + flow.width / 2));
+      })
+      .toBeLessThan(4);
+    const zoomed = await canvasZoom(page);
+    expect(zoomed).toBeGreaterThan(1);
+
+    await page.keyboard.press('Shift+Digit1');
+    await expect.poll(() => canvasZoom(page)).toBeLessThan(zoomed);
+    for (const label of ['Alpha', 'Beta', 'Gamma'])
+      await expect(canvasNode(page, label)).toBeInViewport({ ratio: 0.99 });
+  });
+
+  test('shortcuts leave text fields alone', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    const label = page.locator('.inspector label', { hasText: 'Label' }).locator('input');
+    await label.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Digit1');
+    await page.keyboard.press('ControlOrMeta+A');
+    await expect(label).toHaveValue('Alpha!');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+  });
+});
+
+test.describe('re-fitting the view', () => {
+  const transform = (page: Page) =>
+    page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform);
+
+  test('clicks and key presses keep the re-fit on pane changes; panning ends it', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    let before = await transform(page);
+    await page.getByRole('button', { name: 'Palette', exact: true }).click();
+    await expect.poll(() => transform(page)).not.toBe(before);
+
+    // Panning by hand moves the view: from now on the canvas keeps it.
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.move(pane.x + 20, pane.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(pane.x + 80, pane.y + 60, { steps: 6 });
+    await page.mouse.up();
+    before = await transform(page);
+    await page.getByRole('button', { name: 'Properties', exact: true }).click();
+    await expect(page.locator('#pane-inspector')).toBeHidden();
+    await page.waitForTimeout(300);
+    expect(await transform(page)).toBe(before);
+  });
+});

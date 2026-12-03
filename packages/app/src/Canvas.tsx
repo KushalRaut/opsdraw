@@ -9,6 +9,7 @@ import {
   applyEdgeChanges,
   applyNodeChanges,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -60,6 +61,12 @@ export const LARGE_DIAGRAM = 200;
 
 const NUDGE_COMMIT_MS = 400;
 const DELETE_KEYS = ['Delete', 'Backspace'];
+/**
+ * Held while clicking, these add a node to the selection or take it out. Key lists are constants:
+ * React Flow re-subscribes its key listeners whenever it gets a new array, and a re-subscription
+ * between keydown and keyup leaves the key "held", so later plain clicks toggled nodes.
+ */
+const MULTI_SELECT_KEYS = ['Shift', 'Meta', 'Control'];
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -149,7 +156,7 @@ function toFlowEdges(d: Diagram, selectedIndex: number | null): Edge[] {
 /** The parts of a keyboard event the canvas uses; satisfied by React and DOM events alike. */
 type CanvasKeyEvent = Pick<
   KeyboardEvent,
-  'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
+  'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'preventDefault'
 > & { target: EventTarget | null };
 
 export function Canvas({
@@ -165,6 +172,7 @@ export function Canvas({
   if ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas)
     throw new Error('Canvas crash requested for testing');
   const rf = useReactFlow<ArchFlowNode>();
+  const store = useStoreApi<ArchFlowNode>();
   const theme = useTheme().resolved;
   const selectedKey = selectedNodeIds(selection).join('\n');
   const selectionRef = useRef(selection);
@@ -192,7 +200,8 @@ export function Canvas({
 
   // Fit the view to a newly loaded diagram. Node sizes, the startup layout and the panel widths
   // settle over several renders, so keep re-fitting for a short while, and again whenever the
-  // canvas is resized, until the user pans, zooms or drags something themselves.
+  // canvas is resized, until the user pans, zooms or drags something themselves. Clicks and key
+  // presses end the first, timed phase but not the re-fit on resize.
   const fitting = useRef(true);
   const userMoved = useRef(false);
   const fit = useCallback(() => void rf.fitView({ padding: 0.15 }), [rf]);
@@ -226,6 +235,10 @@ export function Canvas({
       clearTimeout(t);
     };
   }, [fit]);
+
+  const stopFitting = useCallback(() => {
+    fitting.current = false;
+  }, []);
 
   const onUserMove = useCallback(() => {
     fitting.current = false;
@@ -309,8 +322,18 @@ export function Canvas({
     [groupAt, onChange, rectOf],
   );
 
+  /** Set when Escape cancels a connection being dragged, so letting go creates nothing. */
+  const connectionCancelled = useRef(false);
+
+  const cancelConnection = useCallback(() => {
+    connectionCancelled.current = true;
+    // React Flow ends a connection drag on mouseup anywhere in the document.
+    document.dispatchEvent(new MouseEvent('mouseup'));
+  }, []);
+
   const onConnect = useCallback(
     (c: Connection) => {
+      if (connectionCancelled.current) return;
       if (!c.source || !c.target || c.source === c.target) return;
       const d = diagramRef.current;
       const a = rectOf(c.source);
@@ -363,6 +386,41 @@ export function Canvas({
       onSelect(next);
     },
     [onSelect],
+  );
+
+  /** A plain click on a node of a multi-selection selects only that node. */
+  const onNodeClick = useCallback(
+    (e: React.MouseEvent, node: ArchFlowNode) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+      if (selectedNodeIds(selectionRef.current).length > 1) onSelect({ type: 'node', id: node.id });
+    },
+    [onSelect],
+  );
+
+  /** Shift+1 fits the diagram, Shift+2 the selection, Shift+0 zooms to 100%. */
+  const viewKey = useCallback(
+    (code: string) => {
+      if (code === 'Digit1') {
+        // Back to automatic fitting, as on load.
+        userMoved.current = false;
+        fit();
+        return true;
+      }
+      if (code === 'Digit2') {
+        const ids = selectedNodeIds(selectionRef.current);
+        if (!ids.length) return false;
+        userMoved.current = true;
+        void rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.15 });
+        return true;
+      }
+      if (code === 'Digit0') {
+        userMoved.current = true;
+        void rf.zoomTo(1);
+        return true;
+      }
+      return false;
+    },
+    [fit, rf],
   );
 
   const onDrop = useCallback(
@@ -488,14 +546,31 @@ export function Canvas({
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
       const dir = ARROWS[e.key];
-      if (!dir || e.ctrlKey || e.metaKey || e.altKey) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!dir || mod || e.altKey) {
         commitNudge();
-        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        if (mod && !e.altKey && !e.shiftKey) {
           const key = e.key.toLowerCase();
           if (key === 'd' || key === 'c' || key === 'x' || key === 'v') {
             e.preventDefault();
             void clipboardAction(key);
+          } else if (key === 'a') {
+            e.preventDefault();
+            const next = nodesSelection(diagramRef.current.nodes.map((n) => n.id));
+            if (!sameSelection(next, selectionRef.current)) onSelect(next);
           }
+        } else if (e.key === 'Escape' && !mod && !e.altKey) {
+          // First cancel a connection being drawn, then clear the selection. With neither, the
+          // key goes on (to leave focus mode).
+          if (store.getState().connection.inProgress) {
+            e.preventDefault();
+            cancelConnection();
+          } else if (selectionRef.current) {
+            e.preventDefault();
+            onSelect(null);
+          }
+        } else if (e.shiftKey && !mod && !e.altKey && e.code && viewKey(e.code)) {
+          e.preventDefault();
         }
         return;
       }
@@ -531,7 +606,7 @@ export function Canvas({
       clearTimeout(burst.timer);
       burst.timer = setTimeout(commitNudge, NUDGE_COMMIT_MS);
     },
-    [clipboardAction, commitNudge],
+    [cancelConnection, clipboardAction, commitNudge, onSelect, store, viewKey],
   );
 
   // A re-render can replace the focused node's element, dropping focus to <body>. Keys pressed
@@ -578,11 +653,11 @@ export function Canvas({
         }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={onDrop}
-        // Any interaction with the canvas (click, key, drop) ends automatic fitting, so pasting
-        // or adding a node right after a load never moves the view under the user.
-        onPointerDownCapture={onUserMove}
-        onKeyDownCapture={onUserMove}
-        onDropCapture={onUserMove}
+        // Any interaction with the canvas (click, key, drop) ends the timed fitting after a load,
+        // so pasting or adding a node right away never moves the view under the user.
+        onPointerDownCapture={stopFitting}
+        onKeyDownCapture={stopFitting}
+        onDropCapture={stopFitting}
       >
         <ReactFlow<ArchFlowNode>
           nodes={nodes}
@@ -591,10 +666,14 @@ export function Canvas({
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
+          onNodeClick={onNodeClick}
           onNodeDragStop={onNodeDragStop}
           onNodeDragStart={onUserMove}
-          // Only user gestures carry an event; programmatic fitView calls don't.
-          onMoveStart={(event) => event && onUserMove()}
+          // Only user gestures carry an event; programmatic fitView calls don't. onMove, not
+          // onMoveStart: a plain click on the pane starts a move that never changes the view.
+          onMove={(event) => event && onUserMove()}
+          onConnectStart={() => (connectionCancelled.current = false)}
+          onConnectEnd={() => (connectionCancelled.current = false)}
           onConnect={onConnect}
           onDelete={onDelete}
           onSelectionChange={onSelectionChange}
@@ -602,7 +681,7 @@ export function Canvas({
           connectionMode={ConnectionMode.Loose}
           // React Flow listens for Delete on the whole document; not while the canvas is hidden.
           deleteKeyCode={active ? DELETE_KEYS : null}
-          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+          multiSelectionKeyCode={MULTI_SELECT_KEYS}
           // Arrow keys are handled above, in grid steps and as one undoable change.
           disableKeyboardA11y
           onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}

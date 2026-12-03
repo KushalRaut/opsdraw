@@ -139,12 +139,16 @@ On macOS, use Cmd instead of Ctrl. Canvas shortcuts apply while the canvas has f
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo a canvas edit                                                                    |
 | Ctrl+S / Ctrl+Shift+S          | Save / save as                                                                               |
 | Ctrl+O                         | Open a file                                                                                  |
-| Shift+click / Shift+drag       | Add to the selection / draw a selection box                                                  |
+| Click                          | Select only that node or connection (on its line or its label)                               |
+| Shift/Ctrl+click / Shift+drag  | Add to or take out of the selection / draw a selection box                                   |
+| Ctrl+A                         | Select every node                                                                            |
+| Esc                            | Cancel the connection being drawn, then clear the selection                                  |
+| Shift+1 / Shift+2 / Shift+0    | Fit the diagram / fit the selection / zoom to 100%                                           |
 | Ctrl+K                         | Command palette                                                                              |
 | Ctrl+B                         | Show / hide the palette                                                                      |
 | Ctrl+\                         | Show / hide the code editor                                                                  |
 | Ctrl+.                         | Show / hide the properties panel                                                             |
-| Ctrl+Shift+F / Esc             | Focus mode (only the canvas) / leave it                                                      |
+| Ctrl+Shift+F / Esc             | Focus mode (only the canvas) / leave it (once nothing is selected)                           |
 | Arrow keys, Home, End, Enter   | On a focused panel divider: resize, smallest / largest size, collapse or restore             |
 
 Drag the dividers between the panels to resize them, or double-click one to collapse its panel; **View** in the app bar shows or hides each panel, puts the code editor beside or above the canvas, and resets the layout. The layout is remembered.

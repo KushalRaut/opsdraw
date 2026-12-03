@@ -1304,6 +1304,12 @@ input[aria-invalid='true'] {
   text-align: center;
 }
 
+/* No box over a marquee selection: it would swallow a click meant for one node inside it.
+   Dragging any selected node still moves them all. */
+.canvas .react-flow__nodesselection {
+  display: none;
+}
+
 /* Connections: highlight on hover, so it is clear a click will select them. */
 .canvas .react-flow__edge:not(.selected):hover .react-flow__edge-path {
   stroke: var(--accent);
