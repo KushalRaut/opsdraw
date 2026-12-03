@@ -209,7 +209,16 @@ export function Canvas({
   activeRef.current = active;
 
   useEffect(() => {
-    setNodes(toFlowNodes(diagram, new Set(selectedKey ? selectedKey.split('\n') : [])));
+    const next = toFlowNodes(diagram, new Set(selectedKey ? selectedKey.split('\n') : []));
+    // Keep each node's measured size: React Flow hides a node it has no size for until it is
+    // measured again, which flickers and takes the focus from a label being edited in place.
+    setNodes((prev) => {
+      const measured = new Map(prev.map((n) => [n.id, n.measured]));
+      return next.map((n) => {
+        const m = measured.get(n.id);
+        return m ? { ...n, measured: m } : n;
+      });
+    });
   }, [diagram, selectedKey]);
 
   useEffect(() => {

@@ -46,6 +46,14 @@ async function holdsStill(locator: Locator) {
     .toBe(true);
 }
 
+/**
+ * Waits until the view has stopped fitting itself to a diagram just loaded or typed, so a test
+ * that measures where nodes are on screen measures where they stay.
+ */
+async function canvasSettled(page: Page) {
+  await holdsStill(page.locator('.react-flow__node').first());
+}
+
 /** Clicks a node and waits until it shows as selected, as a person would see before typing. */
 async function selectNode(page: Page, label: string) {
   const node = canvasNode(page, label);
@@ -1716,6 +1724,7 @@ test.describe('selecting connections', () => {
     await page.goto('/');
     await setEditorText(page, EDGES);
     await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+    await canvasSettled(page);
   });
 
   test('a click on the line, or just beside it, selects the connection', async ({ page }) => {
@@ -1787,6 +1796,7 @@ test.describe('clicking nodes', () => {
     await page.goto('/');
     await setEditorText(page, PLACED);
     await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await canvasSettled(page);
   });
 
   test('a plain click on a node of a multi-selection selects only that node', async ({ page }) => {
@@ -1860,6 +1870,7 @@ test.describe('canvas keyboard shortcuts', () => {
     await page.goto('/');
     await setEditorText(page, EDGES);
     await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await canvasSettled(page);
   });
 
   test('Escape clears the selection', async ({ page }) => {
@@ -2487,6 +2498,7 @@ test.describe('editing labels in place', () => {
     await page.goto('/');
     await setEditorText(page, EDGES);
     await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+    await canvasSettled(page);
   });
 
   test('double-click a node, type and press Enter: one undo step', async ({ page }) => {
