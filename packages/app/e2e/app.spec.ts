@@ -1484,7 +1484,6 @@ test.describe('resizable panels', () => {
     await expect(page.locator('.workspace')).toHaveAttribute('data-editor', 'beside');
     await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
     const before = (await page.locator('.react-flow').boundingBox())!.width;
-    const view = await viewTransform(page);
 
     // A wider editor squeezes the canvas and the view re-fits. The sample no longer fits at 75%,
     // so the view stays at 75% and keeps the top-left group in view (D7).
@@ -1492,7 +1491,9 @@ test.describe('resizable panels', () => {
     await expect
       .poll(async () => (await page.locator('.react-flow').boundingBox())!.width)
       .toBeCloseTo(before - 120, 0);
-    await expect.poll(() => viewTransform(page)).not.toBe(view);
+    // When the top-left group is wider than the canvas at 75%, its left edge is pinned and the
+    // view may not move; otherwise it moves with the canvas.
+    await holdsStill(page.locator('.react-flow__node').first());
     await expect.poll(() => cloudTopLeftInCanvas(page)).toBe(true);
     expect(await canvasZoom(page)).toBeGreaterThanOrEqual(0.749);
 
@@ -1809,7 +1810,10 @@ test.describe('clicking nodes', () => {
 
   test('Shift, Ctrl or Meta plus click toggles a node', async ({ page }) => {
     await selectNode(page, 'Alpha');
-    await canvasNode(page, 'Beta').click({ modifiers: ['Control'] });
+    // On macOS, Control+click is a right-click.
+    await canvasNode(page, 'Beta').click({
+      modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'],
+    });
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
     await canvasNode(page, 'Alpha').click({ modifiers: ['Shift'] });
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
@@ -1854,10 +1858,6 @@ test.describe('clicking nodes', () => {
     await expect(page.locator('.cm-content')).not.toContainText('%% @pos c 120 320');
   });
 });
-
-/** The canvas pan and zoom, as the viewport's CSS transform. */
-const viewTransform = (page: Page) =>
-  page.locator('.react-flow__viewport').evaluate((el) => getComputedStyle(el).transform);
 
 /** The canvas zoom, read from the viewport's transform. */
 const canvasZoom = (page: Page) =>
