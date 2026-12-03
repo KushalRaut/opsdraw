@@ -267,6 +267,18 @@ const fr: Messages = {
       'Apache-2.0 · Les noms et icônes des fournisseurs appartiennent à leurs propriétaires ; OpsDraw n’est pas affilié à eux.',
     close: 'Fermer',
   },
+  contextMenu: {
+    label: 'Menu contextuel',
+    editLabel: 'Modifier le libellé',
+    changeIcon: 'Changer l’icône…',
+    moveToGroup: 'Déplacer dans le groupe',
+    noGroup: 'Aucun groupe',
+    reverse: 'Inverser',
+    reveal: 'Afficher dans le code',
+    paste: 'Coller',
+    add: 'Ajouter…',
+    fit: 'Ajuster le diagramme',
+  },
   undo: {
     deleted: '{{name}} supprimé',
     deletedMore: '{{name}} et {{n}} autres supprimés',

@@ -1,11 +1,20 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { descendantsOf, isValidId, removeNode, renameNode, type Diagram } from '@opsdraw/core';
+import { isValidId, removeNode, renameNode, type Diagram } from '@opsdraw/core';
 import type { LabelDraft, Selection } from './Canvas';
 
 import { MultiSelection } from './Alignment';
 import { ColorPicker } from './ColorPicker';
 import { duplicateSelection } from './clipboard';
+import {
+  ARROWS,
+  ARROW_LABELS,
+  arrowOf,
+  groupChoices,
+  moveToGroup,
+  setArrow,
+  type Arrow,
+} from './edits';
 import { Icon, UiIcon } from './Icon';
 
 interface Props {
@@ -16,8 +25,6 @@ interface Props {
   /** A label being edited in place on the canvas: the Label field follows it as it is typed. */
   labelDraft?: LabelDraft | null;
 }
-
-type Arrow = 'none' | 'forward' | 'back' | 'both';
 
 export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }: Props) {
   const { t } = useTranslation();
@@ -39,8 +46,7 @@ export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }
   if (selection?.type === 'edge') {
     const e = diagram.edges[selection.index];
     if (!e) return <Empty />;
-    const arrow: Arrow =
-      e.arrowStart && e.arrowEnd ? 'both' : e.arrowEnd ? 'forward' : e.arrowStart ? 'back' : 'none';
+    const arrow = arrowOf(e);
     const update = (patch: Partial<typeof e>) => {
       const edges = diagram.edges.map((x, i) => (i === selection.index ? { ...x, ...patch } : x));
       onChange({ ...diagram, edges });
@@ -65,18 +71,15 @@ export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }
             {t('inspector.arrow')}
             <select
               value={arrow}
-              onChange={(ev) => {
-                const v = ev.target.value as Arrow;
-                update({
-                  arrowStart: v === 'back' || v === 'both' || undefined,
-                  arrowEnd: v === 'forward' || v === 'both' || undefined,
-                });
-              }}
+              onChange={(ev) =>
+                onChange(setArrow(diagram, selection.index, ev.target.value as Arrow))
+              }
             >
-              <option value="none">{t('inspector.arrowNone')}</option>
-              <option value="forward">{t('inspector.arrowForward')}</option>
-              <option value="back">{t('inspector.arrowBack')}</option>
-              <option value="both">{t('inspector.arrowBoth')}</option>
+              {ARROWS.map((a) => (
+                <option key={a} value={a}>
+                  {t(ARROW_LABELS[a])}
+                </option>
+              ))}
             </select>
           </label>
         </section>
@@ -102,8 +105,7 @@ export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }
   const node =
     selection?.type === 'node' ? diagram.nodes.find((n) => n.id === selection.id) : undefined;
   if (!node) return <Empty />;
-  const inside = descendantsOf(diagram, node.id);
-  const groups = diagram.nodes.filter((n) => n.kind === 'group' && !inside.has(n.id));
+  const groups = groupChoices(diagram, [node.id]);
   const update = (patch: Partial<typeof node>) =>
     onChange({
       ...diagram,
@@ -141,6 +143,7 @@ export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }
               <Icon refName={node.icon} size={24} />
               <input
                 dir="ltr"
+                data-field="icon"
                 value={node.icon ?? ''}
                 onChange={(e) => update({ icon: e.target.value.trim() || undefined })}
               />
@@ -151,17 +154,7 @@ export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }
           {t('inspector.parent')}
           <select
             value={node.parent ?? ''}
-            onChange={(e) => {
-              // Positions are relative to the parent, so drop the old one and let the canvas re-place it.
-              const layout = { ...diagram.layout };
-              delete layout[node.id];
-              const nodes = diagram.nodes.map((n) => {
-                if (n.id !== node.id) return n;
-                const { parent: _old, ...rest } = n;
-                return e.target.value ? { ...rest, parent: e.target.value } : rest;
-              });
-              onChange({ ...diagram, nodes, layout });
-            }}
+            onChange={(e) => onChange(moveToGroup(diagram, [node.id], e.target.value || null))}
           >
             <option value="">{t('inspector.none')}</option>
             {groups.map((g) => (

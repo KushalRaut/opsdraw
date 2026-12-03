@@ -717,6 +717,47 @@ input[aria-invalid='true'] {
   background: var(--border-subtle);
 }
 
+.menu-item-chevron {
+  display: inline-flex;
+  margin-inline-start: var(--space-4);
+  color: var(--text-muted);
+}
+
+.menu-item-open {
+  background: var(--surface-hover);
+}
+
+.menu-swatch {
+  width: 14px;
+  height: 14px;
+  border: 2px solid;
+  border-radius: var(--radius-sm);
+}
+
+/* A submenu sits beside its item, inside the parent menu (its containing block). */
+.menu-sub {
+  inset-inline-start: calc(100% - 4px);
+  min-width: 180px;
+  max-height: min(360px, calc(100vh - 16px));
+  overflow-y: auto;
+  animation: none;
+}
+
+.menu-sub-flip {
+  inset-inline-start: auto;
+  inset-inline-end: calc(100% - 4px);
+}
+
+/* The canvas context menu, at the pointer; the layer itself takes no room in the app grid. */
+.context-menu-layer {
+  display: contents;
+}
+
+.context-menu {
+  position: fixed;
+  transform-origin: top left;
+}
+
 /* ---------- Workspace and panels ---------- */
 
 /* Columns and rows are set inline by Workspace.tsx from the stored layout (logical, so RTL mirrors). */

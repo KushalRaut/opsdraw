@@ -251,6 +251,18 @@ const zh: Messages = {
     license: 'Apache-2.0 · 供应商名称和图标归其所有者所有；OpsDraw 与它们无关联。',
     close: '关闭',
   },
+  contextMenu: {
+    label: '上下文菜单',
+    editLabel: '编辑标签',
+    changeIcon: '更换图标…',
+    moveToGroup: '移到分组',
+    noGroup: '无分组',
+    reverse: '反转方向',
+    reveal: '在代码中显示',
+    paste: '粘贴',
+    add: '添加…',
+    fit: '适应图表',
+  },
   undo: {
     deleted: '已删除 {{name}}',
     deletedMore: '已删除 {{name}} 及其他 {{n}} 项',

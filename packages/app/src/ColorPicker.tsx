@@ -3,10 +3,10 @@ import {
   PALETTE_NAMES,
   cssColor,
   formatStyle,
-  type ArchNode,
   type Diagram,
   type PaletteName,
 } from '@opsdraw/core';
+import { applyColor } from './edits';
 
 interface Props {
   diagram: Diagram;
@@ -27,17 +27,14 @@ export function ColorPicker({ diagram, ids, onChange }: Props) {
   const current = new Set(targets.map((n) => formatStyle(n.style)));
   const active = current.size === 1 ? [...current][0]! : null;
 
-  const apply = (name: PaletteName | null) => {
-    const ids = new Set(targets.map((n) => n.id));
-    onChange({
-      ...diagram,
-      nodes: diagram.nodes.map((n): ArchNode => {
-        if (!ids.has(n.id)) return n;
-        const { style: _old, ...rest } = n;
-        return name ? { ...rest, style: { fill: name, stroke: name } } : rest;
-      }),
-    });
-  };
+  const apply = (name: PaletteName | null) =>
+    onChange(
+      applyColor(
+        diagram,
+        targets.map((n) => n.id),
+        name,
+      ),
+    );
 
   return (
     <div className="color-picker">

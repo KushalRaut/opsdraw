@@ -12,6 +12,8 @@ interface Props {
   onBlur(): void;
   isFlowchart: boolean;
   onConvert(): void;
+  /** Gets the CodeMirror view, for the app to select a line in it. */
+  viewRef?: React.RefObject<EditorView | null>;
 }
 
 const theme = EditorView.theme({
@@ -19,7 +21,7 @@ const theme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'var(--font-mono)' },
 });
 
-export function Editor({ text, errors, onChange, onBlur, isFlowchart, onConvert }: Props) {
+export function Editor({ text, errors, onChange, onBlur, isFlowchart, onConvert, viewRef }: Props) {
   const { t } = useTranslation();
   const dark = useTheme().resolved === 'dark';
   return (
@@ -33,6 +35,9 @@ export function Editor({ text, errors, onChange, onBlur, isFlowchart, onConvert 
           theme={dark ? 'dark' : 'light'}
           extensions={[theme, EditorView.lineWrapping]}
           basicSetup={{ foldGutter: false }}
+          onCreateEditor={(view) => {
+            if (viewRef) viewRef.current = view;
+          }}
         />
       </div>
       {isFlowchart && (
