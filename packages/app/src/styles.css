@@ -1304,6 +1304,16 @@ input[aria-invalid='true'] {
   text-align: center;
 }
 
+/* Connections: highlight on hover, so it is clear a click will select them. */
+.canvas .react-flow__edge:not(.selected):hover .react-flow__edge-path {
+  stroke: var(--accent);
+}
+
+.canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
 .canvas:focus {
   outline: none;
 }

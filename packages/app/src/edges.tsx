@@ -33,6 +33,7 @@ export const RoutedEdge = memo(function RoutedEdge({
   markerEnd,
   markerStart,
   style,
+  interactionWidth,
 }: EdgeProps<RoutedFlowEdge>) {
   const pts = routePoints(
     { x: sourceX, y: sourceY },
@@ -52,6 +53,7 @@ export const RoutedEdge = memo(function RoutedEdge({
       markerEnd={markerEnd}
       markerStart={markerStart}
       style={style}
+      interactionWidth={interactionWidth}
     />
   );
 });

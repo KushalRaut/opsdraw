@@ -6,10 +6,12 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
+  applyEdgeChanges,
   applyNodeChanges,
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeChange,
   type NodeChange,
   type OnSelectionChangeParams,
 } from '@xyflow/react';
@@ -48,6 +50,10 @@ export function sameSelection(a: Selection, b: Selection): boolean {
   const y = new Set(selectedNodeIds(b));
   return x.length === y.size && x.every((id) => y.has(id));
 }
+
+/** Selection for a list of node ids: none, one node or several. */
+const nodesSelection = (ids: string[]): Selection =>
+  ids.length > 1 ? { type: 'nodes', ids } : ids.length ? { type: 'node', id: ids[0]! } : null;
 
 /** Diagrams bigger than this only draw what is in view. */
 export const LARGE_DIAGRAM = 200;
@@ -133,6 +139,8 @@ function toFlowEdges(d: Diagram, selectedIndex: number | null): Edge[] {
     // Auto-layout's stored route when there is one; it is dropped once an end moves.
     ...(e.route?.length ? { type: 'routed', data: { route: e.route } } : { type: 'smoothstep' }),
     selected: i === selectedIndex,
+    // A click within 6px of the line selects it.
+    interactionWidth: 12,
     markerEnd: e.arrowEnd ? { type: MarkerType.ArrowClosed, width: 18, height: 18 } : undefined,
     markerStart: e.arrowStart ? { type: MarkerType.ArrowClosed, width: 18, height: 18 } : undefined,
   }));
@@ -165,7 +173,7 @@ export function Canvas({
   const [nodes, setNodes] = useState<ArchFlowNode[]>(() =>
     toFlowNodes(diagram, new Set(selectedNodeIds(selection))),
   );
-  const edges = useMemo(() => toFlowEdges(diagram, selectedEdge), [diagram, selectedEdge]);
+  const [edges, setEdges] = useState<Edge[]>(() => toFlowEdges(diagram, selectedEdge));
   const diagramRef = useRef(diagram);
   diagramRef.current = diagram;
   const nodesRef = useRef(nodes);
@@ -177,6 +185,10 @@ export function Canvas({
   useEffect(() => {
     setNodes(toFlowNodes(diagram, new Set(selectedKey ? selectedKey.split('\n') : [])));
   }, [diagram, selectedKey]);
+
+  useEffect(() => {
+    setEdges(toFlowEdges(diagram, selectedEdge));
+  }, [diagram, selectedEdge]);
 
   // Fit the view to a newly loaded diagram. Node sizes, the startup layout and the panel widths
   // settle over several renders, so keep re-fitting for a short while, and again whenever the
@@ -224,6 +236,12 @@ export function Canvas({
     (changes: NodeChange<ArchFlowNode>[]) => setNodes((ns) => applyNodeChanges(changes, ns)),
     [],
   );
+
+  // Only selection is taken from the canvas; removals go through onDelete into the diagram.
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    const select = changes.filter((c) => c.type === 'select');
+    if (select.length) setEdges((es) => applyEdgeChanges(select, es));
+  }, []);
 
   /** Absolute rectangle of a node as the canvas currently draws it. */
   const rectOf = useCallback(
@@ -333,13 +351,12 @@ export function Canvas({
 
   const onSelectionChange = useCallback(
     ({ nodes: ns, edges: es }: OnSelectionChangeParams) => {
-      let next: Selection;
-      if (ns.length > 1) next = { type: 'nodes', ids: ns.map((n) => n.id) };
-      else if (ns.length === 1 && !es.length) next = { type: 'node', id: ns[0]!.id };
-      else if (es.length === 1 && !ns.length)
-        next = { type: 'edge', index: Number(es[0]!.id.slice(1)) };
-      else if (!ns.length && !es.length) next = null;
-      else return;
+      // Nodes win over edges picked up with them; only one edge can be shown at a time.
+      const next: Selection = ns.length
+        ? nodesSelection(ns.map((n) => n.id))
+        : es.length
+          ? { type: 'edge', index: Number(es[es.length - 1]!.id.slice(1)) }
+          : null;
       // The canvas reports again whenever its nodes are rebuilt; passing an unchanged selection
       // back up would rebuild them once more, without end.
       if (sameSelection(next, selectionRef.current)) return;
@@ -573,6 +590,7 @@ export function Canvas({
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
           onNodeDragStop={onNodeDragStop}
           onNodeDragStart={onUserMove}
           // Only user gestures carry an event; programmatic fitView calls don't.

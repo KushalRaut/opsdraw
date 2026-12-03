@@ -1628,3 +1628,111 @@ test.describe('canvas error boundary', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });
+
+const EDGES = `architecture-beta
+  service a(server)[Alpha]
+  service b(database)[Beta]
+  service c(disk)[Gamma]
+  a:R -[reads]-> L:b
+  b:B --> T:c
+  %% @pos a 40 40
+  %% @pos b 400 40
+  %% @pos c 400 320
+`;
+
+const canvasEdge = (page: Page, index: number) => page.getByTestId(`rf__edge-e${index}`);
+
+/** Screen point at `at` (0..1) along an edge's line, moved `dy` pixels down. */
+async function edgePoint(page: Page, index: number, at = 0.25, dy = 0) {
+  return canvasEdge(page, index)
+    .locator('path.react-flow__edge-path')
+    .evaluate(
+      (path: SVGPathElement, [at, dy]) => {
+        const p = path.getPointAtLength(path.getTotalLength() * at);
+        const m = path.getScreenCTM()!;
+        return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f + dy };
+      },
+      [at, dy] as const,
+    );
+}
+
+/** Clicks the middle of a connection's label, where a person would. */
+async function clickEdgeLabel(page: Page, text: string) {
+  const box = (await page
+    .locator('.react-flow__edge-textwrapper', { hasText: text })
+    .boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+const inspectorHeading = (page: Page) => page.locator('.inspector h2').first();
+
+test.describe('selecting connections', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  });
+
+  test('a click on the line, or just beside it, selects the connection', async ({ page }) => {
+    // 3px beside the line is still within its 12px hit area.
+    const p = await edgePoint(page, 0, 0.25, 3);
+    await page.mouse.click(p.x, p.y);
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+
+    const q = await edgePoint(page, 1, 0.5);
+    await page.mouse.click(q.x, q.y);
+    await expect(canvasEdge(page, 1)).toHaveClass(/selected/);
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+  });
+
+  test('a click on the label selects the connection, and Delete removes it', async ({ page }) => {
+    await clickEdgeLabel(page, 'reads');
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await expect(page.locator('.cm-content')).not.toContainText('a:R -[reads]-> L:b');
+  });
+
+  test('hovering a connection highlights it', async ({ page }) => {
+    const path = canvasEdge(page, 1).locator('path.react-flow__edge-path');
+    const stroke = () => path.evaluate((el) => getComputedStyle(el).stroke);
+    const before = await stroke();
+    const p = await edgePoint(page, 1, 0.5);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(stroke).not.toBe(before);
+    await page.mouse.move(p.x + 150, p.y);
+    await expect.poll(stroke).toBe(before);
+  });
+
+  test('the selection does not stick: a node or the empty canvas replaces it', async ({ page }) => {
+    await clickEdgeLabel(page, 'reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await selectNode(page, 'Gamma');
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+    await expect(
+      page.locator('.inspector label', { hasText: 'Label' }).locator('input'),
+    ).toHaveValue('Gamma');
+
+    await clickEdgeLabel(page, 'reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await expect(canvasEdge(page, 0)).not.toHaveClass(/selected/);
+    await expect(page.locator('.inspector')).toContainText('Select a node or a connection');
+  });
+
+  test('nodes win when a marquee picks up nodes and their connection', async ({ page }) => {
+    const a = (await canvasNode(page, 'Alpha').boundingBox())!;
+    const b = (await canvasNode(page, 'Beta').boundingBox())!;
+    await page.keyboard.down('Shift');
+    await page.mouse.move(a.x - 20, a.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width + 20, b.y + b.height + 20, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(2);
+    await expect(page.locator('.inspector')).toContainText('2 selected');
+  });
+});
