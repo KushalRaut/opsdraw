@@ -259,6 +259,18 @@ const ja: Messages = {
       'Apache-2.0 · ベンダー名とアイコンは各所有者に帰属します。OpsDraw はそれらと提携していません。',
     close: '閉じる',
   },
+  contextMenu: {
+    label: 'コンテキストメニュー',
+    editLabel: 'ラベルを編集',
+    changeIcon: 'アイコンを変更…',
+    moveToGroup: 'グループへ移動',
+    noGroup: 'グループなし',
+    reverse: '向きを反転',
+    reveal: 'コードで表示',
+    paste: '貼り付け',
+    add: '追加…',
+    fit: '図全体を表示',
+  },
   undo: {
     deleted: '{{name}} を削除しました',
     deletedMore: '{{name}} とほか {{n}} 件を削除しました',

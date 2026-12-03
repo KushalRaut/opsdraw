@@ -252,6 +252,18 @@ const en = {
       'Apache-2.0 · Vendor names and icons belong to their owners; OpsDraw is not affiliated with them.',
     close: 'Close',
   },
+  contextMenu: {
+    label: 'Context menu',
+    editLabel: 'Edit label',
+    changeIcon: 'Change icon…',
+    moveToGroup: 'Move to group',
+    noGroup: 'No group',
+    reverse: 'Reverse',
+    reveal: 'Reveal in code',
+    paste: 'Paste',
+    add: 'Add…',
+    fit: 'Fit diagram',
+  },
   undo: {
     deleted: 'Deleted {{name}}',
     deletedMore: 'Deleted {{name}} and {{n}} more',

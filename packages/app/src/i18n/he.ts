@@ -249,6 +249,18 @@ const he: Messages = {
     license: 'Apache-2.0 · שמות ואייקונים של ספקים שייכים לבעליהם; OpsDraw אינה קשורה אליהם.',
     close: 'סגירה',
   },
+  contextMenu: {
+    label: 'תפריט הקשר',
+    editLabel: 'עריכת תווית',
+    changeIcon: 'החלפת אייקון…',
+    moveToGroup: 'העברה לקבוצה',
+    noGroup: 'ללא קבוצה',
+    reverse: 'היפוך כיוון',
+    reveal: 'הצגה בקוד',
+    paste: 'הדבקה',
+    add: 'הוספה…',
+    fit: 'התאמת התרשים לתצוגה',
+  },
   undo: {
     deleted: '{{name}} נמחק',
     deletedMore: '{{name}} ועוד {{n}} נמחקו',

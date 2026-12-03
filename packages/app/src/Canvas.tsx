@@ -17,16 +17,22 @@ import {
   type NodeChange,
   type OnSelectionChangeParams,
 } from '@xyflow/react';
+import { useTranslation } from 'react-i18next';
 import {
+  PALETTE_NAMES,
   SERVICE_SIZE,
   JUNCTION_SIZE,
+  cssColor,
   descendantsOf,
+  formatStyle,
   makeId,
   removeNode,
   sidesFor,
   type ArchNode,
   type Diagram,
+  type LayoutDirection,
   type NodeLayout,
+  type PaletteName,
   type Side,
 } from '@opsdraw/core';
 import { CanvasActionsContext, nodeTypes, type ArchFlowNode } from './nodes';
@@ -34,6 +40,18 @@ import { edgeTypes } from './edges';
 import { LabelEditContext, cleanLabelInput, type EditTarget } from './LabelEditor';
 import { useTheme } from './theme';
 import { copySelection, cutSelection, duplicateSelection, pasteClipboard } from './clipboard';
+import { ContextMenu, shortcut, type MenuEntry } from './Menu';
+import {
+  ARROWS as ARROW_CHOICES,
+  ARROW_LABELS,
+  applyColor,
+  arrowOf,
+  groupChoices,
+  moveToGroup,
+  reverseEdge,
+  setArrow,
+  type SourceTarget,
+} from './edits';
 
 export type Selection =
   | { type: 'node'; id: string }
@@ -102,6 +120,23 @@ export interface LabelDraft {
 /** An edit the app announces with an Undo button; other edits need no name. */
 export type CanvasAction = 'paste';
 
+/** What the context menu asks of the rest of the app. */
+export interface CanvasMenuActions {
+  /** Opens the command palette, to add something. */
+  add(): void;
+  layout(direction: LayoutDirection): void;
+  /** Selects the line of a node or connection in the code editor. */
+  reveal(target: SourceTarget): void;
+  /** Takes the user to the icon field of the (selected) node. */
+  changeIcon(id: string): void;
+}
+
+/** What a context menu is for: nodes, a connection, or the empty canvas at a point. */
+type MenuTarget =
+  | { type: 'nodes'; ids: string[] }
+  | { type: 'edge'; index: number }
+  | { type: 'pane'; at: { x: number; y: number } };
+
 interface Props {
   diagram: Diagram;
   onChange(d: Diagram, action?: CanvasAction): void;
@@ -113,6 +148,8 @@ interface Props {
   onLabelDraft?(draft: LabelDraft | null): void;
   /** False while another view (the Mermaid preview) covers the canvas: it ignores keys then. */
   active?: boolean;
+  /** Context menu items that reach outside the canvas; without them those items are left out. */
+  menuActions?: CanvasMenuActions;
 }
 
 function depthOf(d: Diagram, n: ArchNode, byId?: Map<string, ArchNode>): number {
@@ -185,10 +222,12 @@ export function Canvas({
   fitKey,
   onLabelDraft,
   active = true,
+  menuActions,
 }: Props) {
   // Lets the e2e suite check the error boundary around the stage.
   if ((window as { opsdrawCrashCanvas?: boolean }).opsdrawCrashCanvas)
     throw new Error('Canvas crash requested for testing');
+  const { t } = useTranslation();
   const rf = useReactFlow<ArchFlowNode>();
   const store = useStoreApi<ArchFlowNode>();
   const theme = useTheme().resolved;
@@ -424,16 +463,26 @@ export function Canvas({
     [onChange, onSelect, rectOf],
   );
 
-  const onDelete = useCallback(
-    ({ nodes: gone, edges: goneEdges }: { nodes: ArchFlowNode[]; edges: Edge[] }) => {
+  /** Removes nodes (with what is inside them and their connections) and connections. */
+  const removeItems = useCallback(
+    (nodeIds: readonly string[], edgeIndexes: readonly number[]) => {
       let d = diagramRef.current;
-      const drop = new Set(goneEdges.map((e) => Number(e.id.slice(1))));
+      const drop = new Set(edgeIndexes);
       d = { ...d, edges: d.edges.filter((_, i) => !drop.has(i)) };
-      for (const n of gone) d = removeNode(d, n.id);
+      for (const id of nodeIds) d = removeNode(d, id);
       onChange(d);
       onSelect(null);
     },
     [onChange, onSelect],
+  );
+
+  const onDelete = useCallback(
+    ({ nodes: gone, edges: goneEdges }: { nodes: ArchFlowNode[]; edges: Edge[] }) =>
+      removeItems(
+        gone.map((n) => n.id),
+        goneEdges.map((e) => Number(e.id.slice(1))),
+      ),
+    [removeItems],
   );
 
   const onSelectionChange = useCallback(
@@ -461,13 +510,17 @@ export function Canvas({
     [onSelect],
   );
 
+  /** Fits the whole diagram, and keeps it fitted as the canvas resizes, as on load. */
+  const fitDiagram = useCallback(() => {
+    userMoved.current = false;
+    fit();
+  }, [fit]);
+
   /** Shift+1 fits the diagram, Shift+2 the selection, Shift+0 zooms to 100%. */
   const viewKey = useCallback(
     (code: string) => {
       if (code === 'Digit1') {
-        // Back to automatic fitting, as on load.
-        userMoved.current = false;
-        fit();
+        fitDiagram();
         return true;
       }
       if (code === 'Digit2') {
@@ -484,7 +537,7 @@ export function Canvas({
       }
       return false;
     },
-    [fit, rf],
+    [fitDiagram, rf],
   );
 
   const onDrop = useCallback(
@@ -567,7 +620,8 @@ export function Canvas({
 
   /** Ctrl/Cmd+D duplicates, +C copies, +X cuts and +V pastes the canvas selection. */
   const clipboardAction = useCallback(
-    async (key: 'd' | 'c' | 'x' | 'v') => {
+    /** `at`: where to paste (flow coordinates), instead of the pointer. */
+    async (key: 'd' | 'c' | 'x' | 'v', at?: { x: number; y: number }) => {
       const d = diagramRef.current;
       let ids = nodesRef.current.filter((n) => n.selected).map((n) => n.id);
       // A shortcut pressed right after a click can arrive before the canvas state re-renders.
@@ -592,7 +646,7 @@ export function Canvas({
           ? rf.screenToFlowPosition({ x: box.x + box.width / 3, y: box.y + box.height / 3 })
           : { x: 0, y: 0 };
         const out = await pasteClipboard(d, {
-          pointer: pointer.current,
+          pointer: at ?? pointer.current,
           fallback,
           groupAt: (p) => groupAt(p),
         });
@@ -643,6 +697,337 @@ export function Canvas({
     if (s?.type === 'edge') return startEdit({ type: 'edge', id: `e${s.index}` });
     return false;
   }, [startEdit]);
+
+  /** The open context menu: where it is (window coordinates) and what it is for. */
+  const [menu, setMenu] = useState<{ x: number; y: number; target: MenuTarget } | null>(null);
+
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenu(null);
+    if (refocus) container.current?.focus({ preventScroll: true });
+  }, []);
+
+  /** Right-click on a node: an unselected one is selected first; a multi-selection stays. */
+  const onNodeContextMenu = useCallback(
+    (e: React.MouseEvent, node: ArchFlowNode) => {
+      // The label being edited in place keeps the browser's menu (cut, copy, paste).
+      if ((e.target as HTMLElement).closest('input, textarea')) return;
+      e.preventDefault();
+      commitNudge();
+      const current = selectedNodeIds(selectionRef.current);
+      const ids = current.includes(node.id) ? current : [node.id];
+      if (ids !== current) onSelect({ type: 'node', id: node.id });
+      setMenu({ x: e.clientX, y: e.clientY, target: { type: 'nodes', ids } });
+    },
+    [commitNudge, onSelect],
+  );
+
+  const onSelectionContextMenu = useCallback(
+    (e: React.MouseEvent, nodes: ArchFlowNode[]) => {
+      e.preventDefault();
+      commitNudge();
+      const ids = nodes.map((n) => n.id);
+      if (!ids.length) return;
+      setMenu({ x: e.clientX, y: e.clientY, target: { type: 'nodes', ids } });
+    },
+    [commitNudge],
+  );
+
+  const onEdgeContextMenu = useCallback(
+    (e: React.MouseEvent, edge: Edge) => {
+      if ((e.target as HTMLElement).closest('input, textarea')) return;
+      e.preventDefault();
+      commitNudge();
+      const index = Number(edge.id.slice(1));
+      if (!sameSelection(selectionRef.current, { type: 'edge', index }))
+        onSelect({ type: 'edge', index });
+      setMenu({ x: e.clientX, y: e.clientY, target: { type: 'edge', index } });
+    },
+    [commitNudge, onSelect],
+  );
+
+  /** Right-click on the empty canvas clears the selection, as a click there does. */
+  const onPaneContextMenu = useCallback(
+    (e: MouseEvent | React.MouseEvent) => {
+      e.preventDefault();
+      commitNudge();
+      if (selectionRef.current) onSelect(null);
+      const at = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      setMenu({ x: e.clientX, y: e.clientY, target: { type: 'pane', at } });
+    },
+    [commitNudge, onSelect, rf],
+  );
+
+  /**
+   * Shift+F10 or the Menu key: the menu for the selection, at its middle on screen, or for the
+   * canvas at its middle.
+   */
+  const openMenuFromKeyboard = useCallback(() => {
+    const box = container.current?.getBoundingClientRect();
+    if (!box) return;
+    commitNudge();
+    const d = diagramRef.current;
+    const s = selectionRef.current;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const centre = (id: string) => {
+      const r = rectOf(id);
+      return r && { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    };
+    let target: MenuTarget;
+    let flow: { x: number; y: number } | null = null;
+    const ids = selectedNodeIds(s).filter((id) => d.nodes.some((n) => n.id === id));
+    const edge = s?.type === 'edge' ? d.edges[s.index] : undefined;
+    if (s?.type === 'edge' && edge) {
+      target = { type: 'edge', index: s.index };
+      const a = centre(edge.from);
+      const b = centre(edge.to);
+      if (a && b) flow = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    } else if (ids.length) {
+      target = { type: 'nodes', ids };
+      const rects = ids.map(rectOf).filter((r) => r !== null);
+      if (rects.length) {
+        const x0 = Math.min(...rects.map((r) => r.x));
+        const y0 = Math.min(...rects.map((r) => r.y));
+        const x1 = Math.max(...rects.map((r) => r.x + r.w));
+        const y1 = Math.max(...rects.map((r) => r.y + r.h));
+        flow = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+      }
+    } else {
+      target = { type: 'pane', at: rf.screenToFlowPosition(middle) };
+    }
+    let at = flow ? rf.flowToScreenPosition(flow) : middle;
+    // Scrolled out of view: open in the middle of the canvas instead.
+    if (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom) at = middle;
+    setMenu({ x: at.x, y: at.y, target });
+  }, [commitNudge, rectOf, rf]);
+
+  // The menu goes when the canvas is hidden, and when what it was for has gone.
+  useEffect(() => {
+    if (!menu) return;
+    const { target } = menu;
+    const gone =
+      !active ||
+      (target.type === 'nodes' &&
+        !target.ids.every((id) => diagram.nodes.some((n) => n.id === id))) ||
+      (target.type === 'edge' && !diagram.edges[target.index]);
+    if (gone) setMenu(null);
+  }, [active, diagram, menu]);
+
+  /** The items of the context menu, read from the diagram as it is now. */
+  const menuEntries = (target: MenuTarget): MenuEntry[] => {
+    const separator = (id: string): MenuEntry => ({ type: 'separator', id });
+    const d = diagram;
+    if (target.type === 'pane') {
+      const entries: MenuEntry[] = [
+        {
+          id: 'paste',
+          label: t('contextMenu.paste'),
+          icon: 'clipboard-paste',
+          shortcut: shortcut('Ctrl+V'),
+          onSelect: () => void clipboardAction('v', target.at),
+        },
+      ];
+      if (menuActions)
+        entries.push(
+          {
+            id: 'add',
+            label: t('contextMenu.add'),
+            icon: 'plus',
+            shortcut: shortcut('Ctrl+K'),
+            onSelect: menuActions.add,
+          },
+          separator('s1'),
+          {
+            id: 'layout-right',
+            label: t('toolbar.layoutRight'),
+            icon: 'arrow-right-from-line',
+            onSelect: () => menuActions.layout('RIGHT'),
+          },
+          {
+            id: 'layout-down',
+            label: t('toolbar.layoutDown'),
+            icon: 'arrow-down-from-line',
+            onSelect: () => menuActions.layout('DOWN'),
+          },
+        );
+      entries.push(separator('s2'), {
+        id: 'fit',
+        label: t('contextMenu.fit'),
+        icon: 'maximize',
+        shortcut: 'Shift+1',
+        onSelect: fitDiagram,
+      });
+      return entries;
+    }
+
+    const reveal = (to: SourceTarget): MenuEntry[] =>
+      menuActions
+        ? [
+            separator('s-reveal'),
+            {
+              id: 'reveal',
+              label: t('contextMenu.reveal'),
+              icon: 'code-xml',
+              onSelect: () => menuActions.reveal(to),
+            },
+          ]
+        : [];
+
+    if (target.type === 'edge') {
+      const { index } = target;
+      const e = d.edges[index];
+      if (!e) return [];
+      const arrow = arrowOf(e);
+      return [
+        {
+          id: 'edit',
+          label: t('contextMenu.editLabel'),
+          icon: 'pencil',
+          shortcut: 'F2',
+          onSelect: () => startEdit({ type: 'edge', id: `e${index}` }),
+        },
+        {
+          type: 'submenu',
+          id: 'arrows',
+          label: t('inspector.arrow'),
+          icon: 'move-right',
+          entries: ARROW_CHOICES.map((a) => ({
+            type: 'radio',
+            id: a,
+            label: t(ARROW_LABELS[a]),
+            checked: a === arrow,
+            onSelect: () => a !== arrow && onChange(setArrow(diagramRef.current, index, a)),
+          })),
+        },
+        {
+          id: 'reverse',
+          label: t('contextMenu.reverse'),
+          icon: 'arrow-left-right',
+          onSelect: () => onChange(reverseEdge(diagramRef.current, index)),
+        },
+        separator('s1'),
+        {
+          id: 'delete',
+          label: t('inspector.delete'),
+          icon: 'trash-2',
+          shortcut: 'Del',
+          onSelect: () => removeItems([], [index]),
+        },
+        ...reveal({ type: 'edge', index }),
+      ];
+    }
+
+    const { ids } = target;
+    const nodes = d.nodes.filter((n) => ids.includes(n.id));
+    const single = nodes.length === 1 ? nodes[0]! : undefined;
+    const colorable = nodes.filter((n) => n.kind !== 'junction');
+    const styles = new Set(colorable.map((n) => formatStyle(n.style)));
+    const color = styles.size === 1 ? [...styles][0]! : null;
+    const parents = new Set(nodes.map((n) => n.parent ?? ''));
+    const parent = parents.size === 1 ? [...parents][0]! : null;
+    const colorTo = (name: PaletteName | null) => {
+      const want = name ? formatStyle({ fill: name, stroke: name }) : '';
+      if (want !== color) onChange(applyColor(diagramRef.current, ids, name));
+    };
+    const moveTo = (group: string) => {
+      if (group !== parent) onChange(moveToGroup(diagramRef.current, ids, group || null));
+    };
+    const entries: MenuEntry[] = [];
+    if (single && single.kind !== 'junction')
+      entries.push(
+        {
+          id: 'edit',
+          label: t('contextMenu.editLabel'),
+          icon: 'pencil',
+          shortcut: 'F2',
+          onSelect: () => startEdit({ type: 'node', id: single.id }),
+        },
+        ...(menuActions
+          ? [
+              {
+                id: 'icon',
+                label: t('contextMenu.changeIcon'),
+                icon: 'image',
+                onSelect: () => menuActions.changeIcon(single.id),
+              },
+            ]
+          : []),
+        separator('s0'),
+      );
+    entries.push(
+      {
+        type: 'submenu',
+        id: 'color',
+        label: t('inspector.color'),
+        icon: 'palette',
+        disabled: !colorable.length,
+        entries: [
+          ...PALETTE_NAMES.map((name): MenuEntry => ({
+            type: 'radio',
+            id: name,
+            label: t(`inspector.colors.${name}`),
+            swatch: {
+              fill: cssColor(name, 'fill') ?? '',
+              stroke: cssColor(name, 'stroke') ?? '',
+            },
+            checked: color === formatStyle({ fill: name, stroke: name }),
+            onSelect: () => colorTo(name),
+          })),
+          separator('s-default'),
+          {
+            type: 'radio',
+            id: 'default',
+            label: t('inspector.resetColor'),
+            swatch: { fill: 'var(--node-bg)', stroke: 'var(--border)' },
+            checked: color === '',
+            onSelect: () => colorTo(null),
+          },
+        ],
+      },
+      {
+        type: 'submenu',
+        id: 'group',
+        label: t('contextMenu.moveToGroup'),
+        icon: 'folder-input',
+        entries: [
+          {
+            type: 'radio',
+            id: 'none',
+            label: t('contextMenu.noGroup'),
+            checked: parent === '',
+            onSelect: () => moveTo(''),
+          },
+          ...groupChoices(d, ids).map((g): MenuEntry => ({
+            type: 'radio',
+            id: `group-${g.id}`,
+            label: g.label || g.id,
+            checked: parent === g.id,
+            onSelect: () => moveTo(g.id),
+          })),
+        ],
+      },
+      separator('s1'),
+      {
+        id: 'duplicate',
+        label: t('inspector.duplicate'),
+        icon: 'copy',
+        shortcut: shortcut('Ctrl+D'),
+        onSelect: () => {
+          const out = duplicateSelection(diagramRef.current, ids);
+          onChange(out.diagram);
+          onSelect(out.selection);
+        },
+      },
+      {
+        id: 'delete',
+        label: t('inspector.delete'),
+        icon: 'trash-2',
+        shortcut: 'Del',
+        onSelect: () => removeItems(ids, []),
+      },
+    );
+    if (single) entries.push(...reveal({ type: 'node', id: single.id }));
+    return entries;
+  };
 
   const labelEditing = useMemo(
     () => ({
@@ -713,6 +1098,13 @@ export function Canvas({
             const next = nodesSelection(diagramRef.current.nodes.map((n) => n.id));
             if (!sameSelection(next, selectionRef.current)) onSelect(next);
           }
+        } else if (
+          e.key === 'ContextMenu' ||
+          (e.key === 'F10' && e.shiftKey && !mod && !e.altKey)
+        ) {
+          // Prevented, the browser opens no menu of its own.
+          e.preventDefault();
+          openMenuFromKeyboard();
         } else if ((e.key === 'F2' || e.key === 'Enter') && !mod && !e.altKey && !e.shiftKey) {
           if (editSelection()) e.preventDefault();
         } else if (e.key === 'Escape' && !mod && !e.altKey) {
@@ -762,7 +1154,16 @@ export function Canvas({
       clearTimeout(burst.timer);
       burst.timer = setTimeout(commitNudge, NUDGE_COMMIT_MS);
     },
-    [cancelConnection, clipboardAction, commitNudge, editSelection, onSelect, store, viewKey],
+    [
+      cancelConnection,
+      clipboardAction,
+      commitNudge,
+      editSelection,
+      onSelect,
+      openMenuFromKeyboard,
+      store,
+      viewKey,
+    ],
   );
 
   // A re-render can replace the focused node's element, dropping focus to <body>. Keys pressed
@@ -808,6 +1209,10 @@ export function Canvas({
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitNudge();
           }}
+          onContextMenu={(e) => {
+            // No browser menu over the canvas (controls, minimap) except in text fields.
+            if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault();
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={onDrop}
           // Any interaction with the canvas (click, key, drop) ends the timed fitting after a load,
@@ -834,6 +1239,10 @@ export function Canvas({
             onConnect={onConnect}
             onDelete={onDelete}
             onSelectionChange={onSelectionChange}
+            onNodeContextMenu={onNodeContextMenu}
+            onEdgeContextMenu={onEdgeContextMenu}
+            onPaneContextMenu={onPaneContextMenu}
+            onSelectionContextMenu={onSelectionContextMenu}
             onNodeDoubleClick={(_, node) => startEdit({ type: 'node', id: node.id })}
             onEdgeDoubleClick={(_, edge) => startEdit({ type: 'edge', id: edge.id })}
             connectionMode={ConnectionMode.Loose}
@@ -857,6 +1266,17 @@ export function Canvas({
             <MiniMap pannable zoomable style={{ width: 168, height: 112 }} />
           </ReactFlow>
         </div>
+        {/* Outside the canvas element, so its key and pointer handlers don't see the menu's. */}
+        {menu && container.current && (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            label={t('contextMenu.label')}
+            entries={menuEntries(menu.target)}
+            host={container.current.closest('.app') ?? document.body}
+            onClose={closeMenu}
+          />
+        )}
       </LabelEditContext.Provider>
     </CanvasActionsContext.Provider>
   );

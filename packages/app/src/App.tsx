@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { EditorView } from '@codemirror/view';
 import type { TFunction } from 'i18next';
 import {
   GENERIC_CATALOG,
@@ -23,6 +24,7 @@ import {
   Canvas,
   GROUP_DEFAULT,
   type CanvasAction,
+  type CanvasMenuActions,
   type LabelDraft,
   type PaletteItem,
   type Selection,
@@ -46,10 +48,12 @@ import { THEME_PREFERENCES, setThemePreference, useTheme } from './theme';
 import {
   PANE_IDS,
   getPanes,
+  isOpen,
   resetLayout,
   setAutoInspector,
   setEditorPosition,
   setFocusMode,
+  setPaneOpen,
   togglePane,
   usePanes,
   type PaneId,
@@ -77,6 +81,7 @@ import {
   type Draft,
 } from './drafts';
 import { SAMPLE } from './sample';
+import { sourceLine } from './edits';
 
 type Handle = OpenedFile['handle'];
 
@@ -119,6 +124,7 @@ export function App() {
   const [commandsOpen, setCommandsOpen] = useState(false);
   /** Center of the visible canvas in diagram coordinates, when the canvas is shown. */
   const viewCenter = useRef<() => { x: number; y: number } | null>(() => null);
+  const editorView = useRef<EditorView | null>(null);
   const handle = useRef<Handle>(undefined);
   const lastModified = useRef(0);
   const undo = useRef<string[]>([]);
@@ -658,6 +664,42 @@ export function App() {
     else addNode(item);
   };
 
+  /** Shows a panel that is collapsed or hidden by focus mode. */
+  const showPane = (id: PaneId) => {
+    const s = getPanes();
+    if (!isOpen(s.layout, id, s.narrow, s.autoInspector)) setPaneOpen(id, true);
+  };
+
+  /** What the canvas context menu does outside the canvas. */
+  const menuActions: CanvasMenuActions = {
+    add: () => setCommandsOpen(true),
+    layout: (direction) => void doLayout(direction),
+    reveal(target) {
+      const line = sourceLine(textRef.current, target);
+      if (line === null) return;
+      showPane('editor');
+      // A panel that was hidden can take the focus once it is drawn.
+      requestAnimationFrame(() => {
+        const view = editorView.current;
+        if (!view || line > view.state.doc.lines) return;
+        const { from, to } = view.state.doc.line(line);
+        view.dispatch({
+          selection: { anchor: from, head: to },
+          effects: EditorView.scrollIntoView(from, { y: 'center' }),
+        });
+        view.focus();
+      });
+    },
+    changeIcon() {
+      showPane('inspector');
+      requestAnimationFrame(() => {
+        const field = document.querySelector<HTMLInputElement>('.inspector [data-field="icon"]');
+        field?.focus();
+        field?.select();
+      });
+    },
+  };
+
   // Narrow windows: the properties panel opens while something is selected (see panes.ts).
   useEffect(() => setAutoInspector(selection !== null), [selection]);
 
@@ -974,6 +1016,7 @@ export function App() {
               onBlur={flushParse}
               isFlowchart={isFlowchart}
               onConvert={() => void doConvert()}
+              viewRef={editorView}
             />
           }
           stage={
@@ -1003,6 +1046,7 @@ export function App() {
                     fitKey={fitKey}
                     onLabelDraft={setLabelDraft}
                     active={view === 'canvas'}
+                    menuActions={menuActions}
                   />
                   {view === 'preview' && (
                     <Preview

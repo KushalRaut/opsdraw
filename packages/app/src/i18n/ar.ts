@@ -257,6 +257,18 @@ const ar: Messages = {
     license: 'Apache-2.0 · أسماء المورّدين وأيقوناتهم ملك لأصحابها؛ OpsDraw غير تابع لهم.',
     close: 'إغلاق',
   },
+  contextMenu: {
+    label: 'قائمة السياق',
+    editLabel: 'تعديل التسمية',
+    changeIcon: 'تغيير الأيقونة…',
+    moveToGroup: 'نقل إلى مجموعة',
+    noGroup: 'بلا مجموعة',
+    reverse: 'عكس الاتجاه',
+    reveal: 'إظهار في الشيفرة',
+    paste: 'لصق',
+    add: 'إضافة…',
+    fit: 'ملاءمة المخطط للعرض',
+  },
   undo: {
     deleted: 'تم حذف {{name}}',
     deletedMore: 'تم حذف {{name}} و{{n}} عناصر أخرى',

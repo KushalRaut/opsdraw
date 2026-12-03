@@ -265,6 +265,18 @@ const de: Messages = {
       'Apache-2.0 · Herstellernamen und -icons gehören ihren Inhabern; OpsDraw ist nicht mit ihnen verbunden.',
     close: 'Schließen',
   },
+  contextMenu: {
+    label: 'Kontextmenü',
+    editLabel: 'Beschriftung bearbeiten',
+    changeIcon: 'Icon ändern…',
+    moveToGroup: 'In Gruppe verschieben',
+    noGroup: 'Keine Gruppe',
+    reverse: 'Umkehren',
+    reveal: 'Im Code zeigen',
+    paste: 'Einfügen',
+    add: 'Hinzufügen…',
+    fit: 'Diagramm einpassen',
+  },
   undo: {
     deleted: '{{name}} gelöscht',
     deletedMore: '{{name}} und {{n}} weitere gelöscht',

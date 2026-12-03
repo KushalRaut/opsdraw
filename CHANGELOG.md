@@ -8,6 +8,10 @@ versioned separately on npm (`mcp-v*` tags publish the server).
 
 ### Added
 
+- App: a context menu on the canvas (right-click, Shift+F10 or the Menu key). Nodes and
+  selections get Edit label, Change icon…, Color, Move to group, Duplicate, Delete and Reveal in
+  code; connections get Edit label, Arrows, Reverse, Delete and Reveal in code; the empty canvas
+  gets Paste, Add…, both auto layouts and Fit diagram. Each change is one undo step.
 - App: unsaved work is kept as a draft in the browser (IndexedDB) and offered back after a crash
   or a closed tab; the status bar says whether the document is saved, unsaved but kept, or
   unsaved.
