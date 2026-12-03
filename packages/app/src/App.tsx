@@ -23,6 +23,7 @@ import {
   Canvas,
   GROUP_DEFAULT,
   type CanvasAction,
+  type LabelDraft,
   type PaletteItem,
   type Selection,
 } from './Canvas';
@@ -94,7 +95,8 @@ export function App() {
   const [savedText, setSavedText] = useState(SAMPLE);
   const [selection, setSelection] = useState<Selection>(null);
   const [fitKey, setFitKey] = useState(0);
-  const [focusLabel, setFocusLabel] = useState(0);
+  /** A label being edited in place on the canvas, which the inspector shows as it is typed. */
+  const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
   const [view, setView] = useState<'canvas' | 'preview'>('canvas');
   const [packsOpen, setPacksOpen] = useState(false);
   const [diskVersion, setDiskVersion] = useState<OpenedFile | null>(null);
@@ -999,7 +1001,7 @@ export function App() {
                     selection={selection}
                     onSelect={setSelection}
                     fitKey={fitKey}
-                    onEditLabel={() => setFocusLabel((n) => n + 1)}
+                    onLabelDraft={setLabelDraft}
                     active={view === 'canvas'}
                   />
                   {view === 'preview' && (
@@ -1019,7 +1021,7 @@ export function App() {
               selection={selection}
               onChange={editDiagram}
               onSelect={setSelection}
-              focusLabel={focusLabel}
+              labelDraft={labelDraft}
             />
           }
         />

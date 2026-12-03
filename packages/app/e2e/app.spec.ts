@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 
 const SIMPLE = `architecture-beta
@@ -32,6 +32,19 @@ async function menuAction(page: Page, menu: string, item: string | RegExp) {
 
 const canvasNode = (page: Page, label: string) =>
   page.locator('.react-flow__node').filter({ hasText: label });
+
+/** Waits until an element stops moving: the view re-fits for a moment after a change. */
+async function holdsStill(locator: Locator) {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await locator.boundingBox());
+      const still = now === last;
+      last = now;
+      return still;
+    })
+    .toBe(true);
+}
 
 /** Clicks a node and waits until it shows as selected, as a person would see before typing. */
 async function selectNode(page: Page, label: string) {
@@ -182,6 +195,8 @@ test.describe('text and canvas stay in sync', () => {
     await setEditorText(page, SIMPLE);
     const node = canvasNode(page, 'Web');
     const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    // The view re-fits for a moment after the text changes; grab the node once it holds still.
+    await holdsStill(node);
     const from = (await node.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + 10);
     await page.mouse.down();
@@ -489,8 +504,14 @@ test.describe('arranging nodes', () => {
     // fitView the nodes can touch the pane edge (how close depends on the platform's fonts), so
     // zoom out first to get a margin on every side.
     const zoomOut = page.locator('.react-flow__controls-zoomout');
+    // Typing keeps the view of the sample diagram the page opened with; fit this one first.
+    const flow = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(flow.x + 8, flow.y + 8);
+    await page.keyboard.press('Shift+Digit1');
+    await holdsStill(canvasNode(page, 'Gamma'));
     await zoomOut.click();
     await zoomOut.click();
+    await holdsStill(canvasNode(page, 'Gamma'));
     const boxes = await Promise.all(
       ['Alpha', 'Beta', 'Gamma'].map(async (l) => (await canvasNode(page, l).boundingBox())!),
     );
@@ -2451,5 +2472,139 @@ test.describe('Help menu', () => {
     await expect(about).toContainText('not affiliated');
     await about.getByRole('button', { name: 'Close' }).click();
     await expect(about).toBeHidden();
+  });
+});
+
+test.describe('editing labels in place', () => {
+  // The fixture's nodes are placed for the wide layout, with the editor beside the canvas.
+  test.use({ viewport: { width: 1600, height: 900 } });
+  const field = (page: Page) => page.locator('.react-flow .label-input');
+  const inspectorLabel = (page: Page) =>
+    page.locator('.inspector label', { hasText: 'Label' }).locator('input');
+  const code = (page: Page) => page.locator('.cm-content');
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await setEditorText(page, EDGES);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  });
+
+  test('double-click a node, type and press Enter: one undo step', async ({ page }) => {
+    await canvasNode(page, 'Alpha').dblclick();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('Alpha');
+    // The whole label is selected, so typing replaces it; the inspector follows as it is typed.
+    await page.keyboard.type('Gateway');
+    await expect(inspectorLabel(page)).toHaveValue('Gateway');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+    await page.keyboard.press('Enter');
+    await expect(field(page)).toHaveCount(0);
+    await expect(canvasNode(page, 'Gateway')).toHaveClass(/selected/);
+    await expect(code(page)).toContainText('service a(server)[Gateway]');
+    await expect(code(page)).toContainText('service b(database)[Beta]');
+    await page.keyboard.press('ControlOrMeta+Z');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+  });
+
+  test('Escape cancels the edit and keeps the selection', async ({ page }) => {
+    await canvasNode(page, 'Alpha').dblclick();
+    await page.keyboard.type('Nope');
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect(canvasNode(page, 'Alpha')).toHaveClass(/selected/);
+    await expect(inspectorLabel(page)).toHaveValue('Alpha');
+    await expect(code(page)).toContainText('service a(server)[Alpha]');
+    // The next Escape clears the selection.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+  });
+
+  test('a click outside commits the edit', async ({ page }) => {
+    await canvasNode(page, 'Beta').dblclick();
+    await page.keyboard.type('  Users DB  ');
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + 20, pane.y + 20);
+    await expect(field(page)).toHaveCount(0);
+    // Trimmed, as the file keeps it.
+    await expect(code(page)).toContainText('service b(database)[Users DB]');
+  });
+
+  test('double-click a connection label to edit it', async ({ page }) => {
+    const box = (await page
+      .locator('.react-flow__edge-textwrapper', { hasText: 'reads' })
+      .boundingBox())!;
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(page)).toHaveValue('reads');
+    await expect(inspectorHeading(page)).toHaveText('Connection');
+    await page.keyboard.type('writes');
+    await expect(inspectorLabel(page)).toHaveValue('writes');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('a:R -[writes]-> L:b');
+    await expect(code(page)).toContainText('b:B --> T:c');
+    await expect(
+      page.locator('.react-flow__edge-textwrapper', { hasText: 'writes' }),
+    ).toBeVisible();
+  });
+
+  test('double-click a connection without a label to add one', async ({ page }) => {
+    const p = await edgePoint(page, 1, 0.5);
+    await page.mouse.dblclick(p.x, p.y);
+    await expect(field(page)).toHaveValue('');
+    await page.keyboard.type('stores');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('b:B -[stores]-> T:c');
+    await expect(code(page)).toContainText('a:R -[reads]-> L:b');
+  });
+
+  test('F2 or Enter on the selection starts editing', async ({ page }) => {
+    await selectNode(page, 'Beta');
+    await page.keyboard.press('F2');
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.type('Cache');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('service b(database)[Cache]');
+
+    await clickEdgeLabel(page, 'reads');
+    await expect(canvasEdge(page, 0)).toHaveClass(/selected/);
+    await page.keyboard.press('Enter');
+    await expect(field(page)).toHaveValue('reads');
+    // Emptying a connection's label takes it off.
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('a:R --> L:b');
+  });
+
+  test('keys typed in the field stay in it', async ({ page }) => {
+    await selectNode(page, 'Alpha');
+    await page.keyboard.press('F2');
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+Digit1');
+    await expect(field(page)).toHaveValue('Alp!');
+    await page.waitForTimeout(500); // longer than an arrow-key nudge takes to be written
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(code(page)).toContainText('%% @pos a 40 40');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('service a(server)[Alp!]');
+    await expect(code(page)).toContainText('%% @pos a 40 40');
+  });
+
+  test('double-click a group to edit its title', async ({ page }) => {
+    await setEditorText(page, SIMPLE);
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await page.locator('.arch-group-title').dblclick();
+    await expect(field(page)).toHaveValue('VPC');
+    await page.keyboard.type('Network');
+    await page.keyboard.press('Enter');
+    await expect(code(page)).toContainText('group vpc(cloud)[Network]');
+    await expect(page.locator('.arch-group-title')).toHaveText('Network');
   });
 });

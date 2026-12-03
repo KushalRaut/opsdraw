@@ -1816,3 +1816,36 @@ button.link-button:hover:not(:disabled) {
     transform: none;
   }
 }
+
+/* In-place label editing (double-click, F2 or Enter on a node or connection). */
+.label-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+  text-align: center;
+}
+
+.arch-group-title .label-input {
+  width: auto;
+  flex: 1;
+  max-width: 280px;
+  text-align: start;
+}
+
+.edge-label-editor {
+  position: absolute;
+  pointer-events: all;
+  z-index: 10;
+}
+
+.edge-label-editor .label-input {
+  width: 160px;
+  font-size: var(--text-xs);
+}

@@ -31,6 +31,7 @@ import {
 } from '@opsdraw/core';
 import { CanvasActionsContext, nodeTypes, type ArchFlowNode } from './nodes';
 import { edgeTypes } from './edges';
+import { LabelEditContext, cleanLabelInput, type EditTarget } from './LabelEditor';
 import { useTheme } from './theme';
 import { copySelection, cutSelection, duplicateSelection, pasteClipboard } from './clipboard';
 
@@ -92,6 +93,12 @@ const FIT_PADDING = 0.15;
 /** Space left between the canvas edge and a group too big to centre. */
 const FIT_MARGIN = 24;
 
+/** A label edited in place on the canvas, as typed so far. */
+export interface LabelDraft {
+  target: EditTarget;
+  value: string;
+}
+
 /** An edit the app announces with an Undo button; other edits need no name. */
 export type CanvasAction = 'paste';
 
@@ -102,7 +109,8 @@ interface Props {
   onSelect(s: Selection): void;
   /** Changes when a new document is loaded, to re-fit the view. */
   fitKey: number;
-  onEditLabel(): void;
+  /** The label being typed in place, for the inspector to show; null when no edit is open. */
+  onLabelDraft?(draft: LabelDraft | null): void;
   /** False while another view (the Mermaid preview) covers the canvas: it ignores keys then. */
   active?: boolean;
 }
@@ -175,7 +183,7 @@ export function Canvas({
   selection,
   onSelect,
   fitKey,
-  onEditLabel,
+  onLabelDraft,
   active = true,
 }: Props) {
   // Lets the e2e suite check the error boundary around the stage.
@@ -588,6 +596,96 @@ export function Canvas({
     [groupAt, onChange, onSelect, rf],
   );
 
+  /** The node or connection whose label is being edited in place. */
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const onLabelDraftRef = useRef(onLabelDraft);
+  onLabelDraftRef.current = onLabelDraft;
+
+  /** Opens the in-place editor on a node (not a junction: it has no label) or a connection. */
+  const startEdit = useCallback(
+    (target: EditTarget) => {
+      commitNudge();
+      if (target.type === 'node') {
+        const n = diagramRef.current.nodes.find((x) => x.id === target.id);
+        if (!n || n.kind === 'junction') return false;
+        if (!sameSelection(selectionRef.current, { type: 'node', id: n.id }))
+          onSelect({ type: 'node', id: n.id });
+        onLabelDraftRef.current?.({ target, value: n.label ?? n.id });
+      } else {
+        const index = Number(target.id.slice(1));
+        const e = diagramRef.current.edges[index];
+        if (!e) return false;
+        if (!sameSelection(selectionRef.current, { type: 'edge', index }))
+          onSelect({ type: 'edge', index });
+        onLabelDraftRef.current?.({ target, value: e.label ?? '' });
+      }
+      setEditing(target);
+      return true;
+    },
+    [commitNudge, onSelect],
+  );
+
+  /** Edits the label of the selected node or connection, for F2 and Enter. */
+  const editSelection = useCallback(() => {
+    const s = selectionRef.current;
+    if (s?.type === 'node') return startEdit({ type: 'node', id: s.id });
+    if (s?.type === 'edge') return startEdit({ type: 'edge', id: `e${s.index}` });
+    return false;
+  }, [startEdit]);
+
+  const labelEditing = useMemo(
+    () => ({
+      target: editing,
+      onDraft(value: string) {
+        const target = editingRef.current;
+        if (target) onLabelDraftRef.current?.({ target, value });
+      },
+      onFinish(value: string | null, byKey: boolean) {
+        const target = editingRef.current;
+        setEditing(null);
+        onLabelDraftRef.current?.(null);
+        // After Enter or Escape the keyboard stays on the canvas; a click elsewhere keeps its focus.
+        if (byKey) container.current?.focus({ preventScroll: true });
+        if (!target || value === null) return;
+        const label = cleanLabelInput(value);
+        const d = diagramRef.current;
+        if (target.type === 'node') {
+          const n = d.nodes.find((x) => x.id === target.id);
+          // A node always shows a label; an emptied field leaves it as it was.
+          if (!n || !label || label === (n.label ?? n.id)) return;
+          onChange({ ...d, nodes: d.nodes.map((x) => (x === n ? { ...x, label } : x)) });
+        } else {
+          const index = Number(target.id.slice(1));
+          const e = d.edges[index];
+          // An emptied field takes the label off the connection.
+          if (!e || (label || undefined) === e.label) return;
+          const edges = d.edges.map((x, i) => {
+            if (i !== index) return x;
+            const { label: _old, ...rest } = x;
+            return label ? { ...rest, label } : rest;
+          });
+          onChange({ ...d, edges });
+        }
+      },
+    }),
+    [editing, onChange],
+  );
+
+  // The node or connection went away while being edited (typed out in the code editor, undone).
+  useEffect(() => {
+    if (!editing) return;
+    const gone =
+      editing.type === 'node'
+        ? !diagram.nodes.some((n) => n.id === editing.id)
+        : !diagram.edges[Number(editing.id.slice(1))];
+    if (gone) {
+      setEditing(null);
+      onLabelDraftRef.current?.(null);
+    }
+  }, [diagram, editing]);
+
   const onKeyDown = useCallback(
     (e: CanvasKeyEvent) => {
       const target = e.target as HTMLElement;
@@ -606,6 +704,8 @@ export function Canvas({
             const next = nodesSelection(diagramRef.current.nodes.map((n) => n.id));
             if (!sameSelection(next, selectionRef.current)) onSelect(next);
           }
+        } else if ((e.key === 'F2' || e.key === 'Enter') && !mod && !e.altKey && !e.shiftKey) {
+          if (editSelection()) e.preventDefault();
         } else if (e.key === 'Escape' && !mod && !e.altKey) {
           // First cancel a connection being drawn, then clear the selection. With neither, the
           // key goes on (to leave focus mode).
@@ -653,7 +753,7 @@ export function Canvas({
       clearTimeout(burst.timer);
       burst.timer = setTimeout(commitNudge, NUDGE_COMMIT_MS);
     },
-    [cancelConnection, clipboardAction, commitNudge, onSelect, store, viewKey],
+    [cancelConnection, clipboardAction, commitNudge, editSelection, onSelect, store, viewKey],
   );
 
   // A re-render can replace the focused node's element, dropping focus to <body>. Keys pressed
@@ -675,77 +775,80 @@ export function Canvas({
 
   return (
     <CanvasActionsContext.Provider value={actions}>
-      <div
-        ref={container}
-        className="canvas"
-        data-active={active}
-        // Hidden behind the preview: out of the tab order and the accessibility tree.
-        inert={!active}
-        dir="ltr"
-        // Focusable so arrow keys reach it after a click on the empty pane, not only on a node.
-        tabIndex={-1}
-        onMouseDownCapture={() => {
-          const el = container.current;
-          if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
-        }}
-        onKeyDown={onKeyDown}
-        onMouseMove={(e) => {
-          pointer.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-        }}
-        onMouseLeave={() => {
-          pointer.current = null;
-        }}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitNudge();
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={onDrop}
-        // Any interaction with the canvas (click, key, drop) ends the timed fitting after a load,
-        // so pasting or adding a node right away never moves the view under the user.
-        onPointerDownCapture={stopFitting}
-        onKeyDownCapture={stopFitting}
-        onDropCapture={stopFitting}
-      >
-        <ReactFlow<ArchFlowNode>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onNodeClick={onNodeClick}
-          onNodeDragStop={onNodeDragStop}
-          onNodeDragStart={onUserMove}
-          // Only user gestures carry an event; programmatic fitView calls don't. onMove, not
-          // onMoveStart: a plain click on the pane starts a move that never changes the view.
-          onMove={(event) => event && onUserMove()}
-          onConnectStart={() => (connectionCancelled.current = false)}
-          onConnectEnd={() => (connectionCancelled.current = false)}
-          onConnect={onConnect}
-          onDelete={onDelete}
-          onSelectionChange={onSelectionChange}
-          onNodeDoubleClick={onEditLabel}
-          connectionMode={ConnectionMode.Loose}
-          // React Flow listens for Delete on the whole document; not while the canvas is hidden.
-          deleteKeyCode={active ? DELETE_KEYS : null}
-          multiSelectionKeyCode={MULTI_SELECT_KEYS}
-          // Arrow keys are handled above, in grid steps and as one undoable change.
-          disableKeyboardA11y
-          onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}
-          colorMode={theme}
-          snapToGrid
-          snapGrid={[8, 8]}
-          fitView
-          fitViewOptions={{ padding: FIT_PADDING, minZoom: MIN_FIT_ZOOM }}
-          // The default floor (0.5) can't fit a wide diagram into a narrow canvas pane.
-          minZoom={0.1}
-          proOptions={{ hideAttribution: false }}
+      <LabelEditContext.Provider value={labelEditing}>
+        <div
+          ref={container}
+          className="canvas"
+          data-active={active}
+          // Hidden behind the preview: out of the tab order and the accessibility tree.
+          inert={!active}
+          dir="ltr"
+          // Focusable so arrow keys reach it after a click on the empty pane, not only on a node.
+          tabIndex={-1}
+          onMouseDownCapture={() => {
+            const el = container.current;
+            if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+          }}
+          onKeyDown={onKeyDown}
+          onMouseMove={(e) => {
+            pointer.current = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          }}
+          onMouseLeave={() => {
+            pointer.current = null;
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitNudge();
+          }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={onDrop}
+          // Any interaction with the canvas (click, key, drop) ends the timed fitting after a load,
+          // so pasting or adding a node right away never moves the view under the user.
+          onPointerDownCapture={stopFitting}
+          onKeyDownCapture={stopFitting}
+          onDropCapture={stopFitting}
         >
-          <Background gap={16} />
-          <Controls />
-          <MiniMap pannable zoomable style={{ width: 168, height: 112 }} />
-        </ReactFlow>
-      </div>
+          <ReactFlow<ArchFlowNode>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodeClick={onNodeClick}
+            onNodeDragStop={onNodeDragStop}
+            onNodeDragStart={onUserMove}
+            // Only user gestures carry an event; programmatic fitView calls don't. onMove, not
+            // onMoveStart: a plain click on the pane starts a move that never changes the view.
+            onMove={(event) => event && onUserMove()}
+            onConnectStart={() => (connectionCancelled.current = false)}
+            onConnectEnd={() => (connectionCancelled.current = false)}
+            onConnect={onConnect}
+            onDelete={onDelete}
+            onSelectionChange={onSelectionChange}
+            onNodeDoubleClick={(_, node) => startEdit({ type: 'node', id: node.id })}
+            onEdgeDoubleClick={(_, edge) => startEdit({ type: 'edge', id: edge.id })}
+            connectionMode={ConnectionMode.Loose}
+            // React Flow listens for Delete on the whole document; not while the canvas is hidden.
+            deleteKeyCode={active ? DELETE_KEYS : null}
+            multiSelectionKeyCode={MULTI_SELECT_KEYS}
+            // Arrow keys are handled above, in grid steps and as one undoable change.
+            disableKeyboardA11y
+            onlyRenderVisibleElements={diagram.nodes.length > LARGE_DIAGRAM}
+            colorMode={theme}
+            snapToGrid
+            snapGrid={[8, 8]}
+            fitView
+            fitViewOptions={{ padding: FIT_PADDING, minZoom: MIN_FIT_ZOOM }}
+            // The default floor (0.5) can't fit a wide diagram into a narrow canvas pane.
+            minZoom={0.1}
+            proOptions={{ hideAttribution: false }}
+          >
+            <Background gap={16} />
+            <Controls />
+            <MiniMap pannable zoomable style={{ width: 168, height: 112 }} />
+          </ReactFlow>
+        </div>
+      </LabelEditContext.Provider>
     </CanvasActionsContext.Provider>
   );
 }

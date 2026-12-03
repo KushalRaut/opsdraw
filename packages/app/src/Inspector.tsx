@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { descendantsOf, isValidId, removeNode, renameNode, type Diagram } from '@opsdraw/core';
-import type { Selection } from './Canvas';
+import type { LabelDraft, Selection } from './Canvas';
 
 import { MultiSelection } from './Alignment';
 import { ColorPicker } from './ColorPicker';
@@ -13,19 +13,17 @@ interface Props {
   selection: Selection;
   onChange(d: Diagram): void;
   onSelect(s: Selection): void;
-  /** Bumped to move focus to the label field (double-click on a node). */
-  focusLabel: number;
+  /** A label being edited in place on the canvas: the Label field follows it as it is typed. */
+  labelDraft?: LabelDraft | null;
 }
 
 type Arrow = 'none' | 'forward' | 'back' | 'both';
 
-export function Inspector({ diagram, selection, onChange, onSelect, focusLabel }: Props) {
+export function Inspector({ diagram, selection, onChange, onSelect, labelDraft }: Props) {
   const { t } = useTranslation();
-  const labelRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (focusLabel) labelRef.current?.select();
-  }, [focusLabel]);
+  /** The in-place edit's text when it is this node's or connection's label. */
+  const draftFor = (type: 'node' | 'edge', id: string) =>
+    labelDraft?.target.type === type && labelDraft.target.id === id ? labelDraft.value : undefined;
 
   if (selection?.type === 'nodes') {
     return (
@@ -58,9 +56,8 @@ export function Inspector({ diagram, selection, onChange, onSelect, focusLabel }
           <label>
             {t('inspector.label')}
             <input
-              ref={labelRef}
               dir="auto"
-              value={e.label ?? ''}
+              value={draftFor('edge', `e${selection.index}`) ?? e.label ?? ''}
               onChange={(ev) => update({ label: ev.target.value || undefined })}
             />
           </label>
@@ -131,9 +128,8 @@ export function Inspector({ diagram, selection, onChange, onSelect, focusLabel }
           <label>
             {t('inspector.label')}
             <input
-              ref={labelRef}
               dir="auto"
-              value={node.label ?? ''}
+              value={draftFor('node', node.id) ?? node.label ?? ''}
               onChange={(e) => update({ label: e.target.value })}
             />
           </label>
